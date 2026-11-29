@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.py
+*.pyc
+yolo11n.pt
+requirements.txt
+.DS_Store
+web/node_modules/
+web/dist/
+web/public/hand-vision/
