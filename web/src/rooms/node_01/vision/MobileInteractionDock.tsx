@@ -1,0 +1,193 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  BookOpen,
+  Car,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Coffee,
+  FileText,
+  Focus,
+  Image,
+  Lamp,
+  Laptop,
+  Lock,
+  Monitor,
+  Shirt,
+  Speaker,
+  Sun,
+} from 'lucide-react'
+import { useI18n } from '../../../i18n'
+import {
+  buildMobileDockItems,
+  type DockItem,
+  type InteractiveIconName,
+  type InteractiveId,
+} from './interactions'
+import { useVision } from './VisionContext'
+
+function DockIcon({ name }: { name: InteractiveIconName }) {
+  const props = { size: 16, strokeWidth: 1.75, 'aria-hidden': true as const }
+  switch (name) {
+    case 'monitor':
+      return <Monitor {...props} />
+    case 'focus':
+      return <Focus {...props} />
+    case 'terminal':
+      return <Laptop {...props} />
+    case 'book':
+      return <BookOpen {...props} />
+    case 'lock':
+      return <Lock {...props} />
+    case 'gallery':
+      return <Image {...props} />
+    case 'car':
+      return <Car {...props} />
+    case 'jersey':
+      return <Shirt {...props} />
+    case 'speaker':
+      return <Speaker {...props} />
+    case 'clock':
+      return <Clock {...props} />
+    case 'lamp':
+      return <Lamp {...props} />
+    case 'lightbar':
+      return <Sun {...props} />
+    case 'notebook':
+      return <FileText {...props} />
+    case 'coffee':
+      return <Coffee {...props} />
+  }
+}
+
+interface MobileInteractionDockProps {
+  ready: boolean
+  failed: boolean
+  isFocused: boolean
+  onOpenStudio: () => void
+  onToggleMonitorFocus: () => void
+  onSelectObject: (id: InteractiveId) => void
+}
+
+export function MobileInteractionDock({
+  ready,
+  failed,
+  isFocused,
+  onOpenStudio,
+  onToggleMonitorFocus,
+  onSelectObject,
+}: MobileInteractionDockProps) {
+  const { lang } = useI18n()
+  const vision = useVision()
+  const trackRef = useRef<HTMLDivElement>(null)
+  const [canLeft, setCanLeft] = useState(false)
+  const [canRight, setCanRight] = useState(true)
+
+  const items = useMemo(buildMobileDockItems, [])
+
+  const syncScrollIndicators = useCallback(() => {
+    const el = trackRef.current
+    if (!el) return
+    setCanLeft(el.scrollLeft > 8)
+    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 8)
+  }, [])
+
+  useEffect(() => {
+    syncScrollIndicators()
+    const el = trackRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(syncScrollIndicators)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [syncScrollIndicators])
+
+  const nudge = (dir: -1 | 1) => {
+    const el = trackRef.current
+    if (!el) return
+    el.scrollBy({ left: dir * Math.max(180, el.clientWidth * 0.65), behavior: 'smooth' })
+  }
+
+  const handleActivate = (item: DockItem) => {
+    if (item.kind === 'studio') {
+      onOpenStudio()
+      return
+    }
+    if (item.kind === 'focus') {
+      onToggleMonitorFocus()
+      return
+    }
+    onSelectObject(item.objectId)
+  }
+
+  const stopBubble = (e: { stopPropagation: () => void }) => e.stopPropagation()
+
+  return (
+    <section
+      className="mobile-dock-region"
+      aria-label={lang === 'vi' ? 'Vật thể tương tác trong phòng 3D' : 'Interactive 3D room objects'}
+      onPointerDown={stopBubble}
+      onTouchStart={stopBubble}
+      onTouchMove={stopBubble}
+    >
+      <div className="dock-shell">
+        <button
+          type="button"
+          className={`dock-chevron is-left ${canLeft ? 'is-visible' : ''}`}
+          aria-hidden={!canLeft}
+          tabIndex={canLeft ? 0 : -1}
+          aria-label={lang === 'vi' ? 'Cuộn trái' : 'Scroll left'}
+          onClick={() => nudge(-1)}
+        >
+          <ChevronLeft size={15} aria-hidden="true" />
+        </button>
+
+        <div
+          ref={trackRef}
+          className={`dock-track ${canLeft ? 'fade-left' : ''} ${canRight ? 'fade-right' : ''}`}
+          onScroll={syncScrollIndicators}
+          role="list"
+        >
+          {items.map(item => {
+            const active =
+              (item.kind === 'studio' && vision.expanded) ||
+              (item.kind === 'focus' && isFocused) ||
+              (item.kind === 'object' && vision.activeWorkspace === item.workspace)
+
+            const disabled = item.kind === 'focus' && (!ready || failed)
+            const text = item.kind === 'focus' && isFocused
+              ? (lang === 'vi' ? 'Về phòng 3D' : 'Return Room')
+              : item.label[lang]
+
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="listitem"
+                className={`dock-card ${item.kind === 'studio' ? 'is-primary' : ''} ${active ? 'is-active' : ''}`}
+                aria-pressed={active}
+                disabled={disabled}
+                onClick={() => handleActivate(item)}
+              >
+                <span className="dock-card-icon">
+                  <DockIcon name={item.icon} />
+                </span>
+                <span className="dock-card-label">{text}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        <button
+          type="button"
+          className={`dock-chevron is-right ${canRight ? 'is-visible' : ''}`}
+          aria-hidden={!canRight}
+          tabIndex={canRight ? 0 : -1}
+          aria-label={lang === 'vi' ? 'Cuộn phải' : 'Scroll right'}
+          onClick={() => nudge(1)}
+        >
+          <ChevronRight size={15} aria-hidden="true" />
+        </button>
+      </div>
+    </section>
+  )
+}

@@ -7,6 +7,7 @@ import { INTERACTIVE_REGISTRY, type InteractiveId } from './interactions'
 import { detectWebGL, useVision, VisionProvider } from './VisionContext'
 import { WorkspaceModal } from './WorkspaceModal'
 import { WorkspaceHost } from './WorkspaceHost'
+import { MobileInteractionDock } from './MobileInteractionDock'
 
 const RoomScene = lazy(() => import('../../../scene/RoomScene'))
 
@@ -125,7 +126,7 @@ function VisionRoomShell({
   const touchCapable = typeof window !== 'undefined' && window.matchMedia('(hover: none), (pointer: coarse)').matches
   const canFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled)
   const showHotspot = ready && exploring && !failed && !vision.expanded && !vision.activeWorkspace
-  const showEnterComputer = showHotspot && (touchCapable || monitorHovered || markerHovered)
+  const showEnterComputer = showHotspot && !touchCapable && (monitorHovered || markerHovered)
   const hoveredMeta = hoveredObject && showHotspot && !touchCapable ? INTERACTIVE_REGISTRY[hoveredObject] : null
 
   const fallbackUI = (
@@ -289,12 +290,21 @@ function VisionRoomShell({
         </div>
       </section>
 
+      <MobileInteractionDock
+        ready={ready}
+        failed={failed}
+        isFocused={isFocused}
+        onOpenStudio={() => vision.setExpanded(true)}
+        onToggleMonitorFocus={isFocused ? unfocusMonitor : focusMonitor}
+        onSelectObject={handleSelectInteractive}
+      />
+
       <footer className="control-bar">
         <div className="room-quick-actions">
           {!failed && (
             <button
               type="button"
-              className="surface-btn text-btn"
+              className="surface-btn text-btn cam-view-toggle"
               disabled={!ready}
               onClick={isFocused ? unfocusMonitor : focusMonitor}
             >
@@ -304,7 +314,7 @@ function VisionRoomShell({
           )}
           <button
             type="button"
-            className="surface-btn text-btn"
+            className="surface-btn text-btn desktop-only-studio"
             onClick={() => vision.setExpanded(true)}
           >
             <Maximize2 size={14} aria-hidden="true" />
@@ -314,7 +324,7 @@ function VisionRoomShell({
 
         <span className="credit-mark room-credit">crafted by casablanca.</span>
 
-        <div className="tools">
+        <div className="tools" role="group" aria-label={lang === 'vi' ? 'Điều khiển góc nhìn 3D' : '3D Camera controls'}>
           <div className="zoom-control" role="group" aria-label="Camera zoom">
             <button
               type="button"

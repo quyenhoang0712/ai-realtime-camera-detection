@@ -17,7 +17,7 @@ export type CommandResult =
   | { kind: 'set-lang'; lang: Lang; lines: Omit<TerminalLine, 'id'>[] }
   | { kind: 'enter'; roomId: RoomId; lines: Omit<TerminalLine, 'id'>[] }
 
-const TOP_LEVEL_COMMANDS = [
+export const TOP_LEVEL_COMMANDS = [
   'help',
   'about',
   'ls',
@@ -31,6 +31,17 @@ const TOP_LEVEL_COMMANDS = [
   'date',
   'exit',
   'secret',
+] as const
+
+export const QUICK_TERMINAL_COMMANDS: readonly (typeof TOP_LEVEL_COMMANDS)[number][] = [
+  'help',
+  'enterroom',
+  'ls',
+  'about',
+  'clear',
+  'lang',
+  'whoami',
+  'date',
 ]
 
 export function autocompleteCommand(raw: string): string {

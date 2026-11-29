@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { AlertTriangle, ArrowLeft, ArrowRight, XOctagon } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, CornerDownLeft, XOctagon } from 'lucide-react'
 import { useI18n } from '../i18n'
 import { ROOM_REGISTRY, type RoomId } from '../rooms/registry'
-import { autocompleteCommand, runTerminalCommand, type TerminalLine } from './commands'
+import { autocompleteCommand, QUICK_TERMINAL_COMMANDS, runTerminalCommand, type TerminalLine } from './commands'
 import { computeLoadingProgress, isEnteringFlow, type FlowState } from './flow'
 
 const BOOT_DELAYS = [80, 140, 260, 520, 820, 1120, 1240, 1420, 1620, 1740, 1860, 2020, 2120, 2260]
@@ -107,24 +107,46 @@ export function TerminalLanding({
     if (el) el.scrollTop = el.scrollHeight
   }, [visibleBootCount, lines, booted, flow, loadStep, recoveryStep, sceneError])
 
-  // Track iOS/Android visualViewport height when soft keyboard opens so prompt stays visible.
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
+
+  // Track iOS/Android visualViewport height & offsetTop so Safari & Instagram WebView never push or clip Terminal.
   useEffect(() => {
     const vv = window.visualViewport
     const page = pageRef.current
     if (!vv || !page) return
     const syncViewport = () => {
-      page.style.setProperty('--vv-height', `${Math.round(vv.height)}px`)
-      if (document.activeElement === inputRef.current) {
-        promptRowRef.current?.scrollIntoView({ block: 'nearest' })
+      const h = Math.round(vv.height)
+      const top = Math.max(0, Math.round(vv.offsetTop))
+      const kbd = window.innerHeight - vv.height > 120
+      page.style.setProperty('--vv-height', `${h}px`)
+      page.style.setProperty('--vv-top', `${top}px`)
+      setKeyboardOpen(kbd)
+      if (kbd && document.activeElement === inputRef.current) {
+        window.requestAnimationFrame(() => {
+          const out = outputRef.current
+          if (out) out.scrollTop = out.scrollHeight
+        })
       }
     }
     syncViewport()
     vv.addEventListener('resize', syncViewport)
+    vv.addEventListener('scroll', syncViewport)
     return () => {
       vv.removeEventListener('resize', syncViewport)
+      vv.removeEventListener('scroll', syncViewport)
       page.style.removeProperty('--vv-height')
+      page.style.removeProperty('--vv-top')
     }
   }, [])
+
+  // Dismiss mobile virtual keyboard cleanly whenever transitioning to room entry.
+  useEffect(() => {
+    if (!entering) return
+    inputRef.current?.blur()
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur()
+    }
+  }, [entering])
 
   // Keyboard skip for boot or loading sequence
   useEffect(() => {
@@ -186,6 +208,7 @@ export function TerminalLanding({
     }
 
     if (result.kind === 'room-selector') {
+      inputRef.current?.blur()
       setLines(prev => [...prev, ...makeLines([promptEcho])])
       onOpenSelector()
       setInput('')
@@ -207,6 +230,7 @@ export function TerminalLanding({
     }
 
     if (result.kind === 'enter') {
+      inputRef.current?.blur()
       setLines(prev => [...prev, ...makeLines([promptEcho])])
       setInput('')
       onSelectRoom(result.roomId)
@@ -259,7 +283,7 @@ export function TerminalLanding({
   const progressBar = `[${'█'.repeat(filledBars)}${'░'.repeat(20 - filledBars)}] ${progressPercent}%`
 
   return (
-    <main ref={pageRef} className={`terminal-page ${fadingOut ? 'is-fading-out' : ''}`}>
+    <main ref={pageRef} className={`terminal-page ${fadingOut ? 'is-fading-out' : ''} ${keyboardOpen ? 'is-kbd-open' : ''}`}>
       <div className="terminal-shell">
         <header className="terminal-header">
           <div className="terminal-brand">
@@ -415,8 +439,9 @@ export function TerminalLanding({
                     onChange={e => setInput(e.target.value)}
                     onFocus={() => {
                       window.setTimeout(() => {
-                        promptRowRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-                      }, 120)
+                        const out = outputRef.current
+                        if (out) out.scrollTop = out.scrollHeight
+                      }, 150)
                     }}
                     onKeyDown={onKeyDown}
                     placeholder={selectingRoom ? t.terminal.selectRoomPlaceholder : t.terminal.promptPlaceholder}
@@ -429,36 +454,35 @@ export function TerminalLanding({
                   />
                   {!input && <span className="blink-cursor input-cursor" aria-hidden="true">_</span>}
                 </span>
+                <button
+                  type="submit"
+                  className="terminal-send-btn"
+                  aria-label={lang === 'vi' ? 'Gửi lệnh' : 'Send command'}
+                  title={lang === 'vi' ? 'Gửi lệnh' : 'Send command'}
+                >
+                  <CornerDownLeft size={14} aria-hidden="true" />
+                  <span>{lang === 'vi' ? 'Gửi' : 'Run'}</span>
+                </button>
               </form>
             )}
           </div>
 
           <div className="terminal-footer" onClick={e => e.stopPropagation()}>
             <div className="quick-commands" role="group" aria-label="Quick commands">
-              <button
-                type="button"
-                className="chip-btn"
-                disabled={entering}
-                onClick={() => { if (!booted) skipBoot(); execute('help') }}
-              >
-                {t.terminal.quickHelp}
-              </button>
-              <button
-                type="button"
-                className="chip-btn"
-                disabled={entering}
-                onClick={() => { if (!booted) skipBoot(); execute('ls') }}
-              >
-                {t.terminal.quickLs}
-              </button>
-              <button
-                type="button"
-                className="chip-btn"
-                disabled={entering}
-                onClick={() => { if (!booted) skipBoot(); execute('about') }}
-              >
-                {t.terminal.quickAbout}
-              </button>
+              {QUICK_TERMINAL_COMMANDS.map(cmd => (
+                <button
+                  key={cmd}
+                  type="button"
+                  className="chip-btn"
+                  disabled={entering}
+                  onClick={() => {
+                    if (!booted) skipBoot()
+                    execute(cmd)
+                  }}
+                >
+                  {cmd}
+                </button>
+              ))}
             </div>
 
             {selectingRoom ? (
