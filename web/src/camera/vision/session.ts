@@ -1,0 +1,142 @@
+import type { HandLandmarker } from '@mediapipe/tasks-vision'
+import type { RawHand } from './hands'
+
+type Result = { type: 'hands'; hands: RawHand[] } | { type: 'ready' | 'error' }
+
+export interface TrackingSample {
+  hands: RawHand[]
+  aspect: number
+  fps: number
+  latencyMs: number
+  backend: string
+}
+
+export function startTracking(
+  video: HTMLVideoElement,
+  onHands: (sample: TrackingSample) => void,
+  onState: (state: 'ready' | 'error', backend?: string) => void,
+) {
+  const root = new URL(import.meta.env.BASE_URL + 'hand-vision/', document.baseURI).href
+  const input = document.createElement('canvas')
+  const brush = input.getContext('2d', { alpha: false })!
+  let worker: Worker | null = null
+  let detector: HandLandmarker | null = null
+  let sdk: typeof import('./detector') | undefined
+  let stopped = false, ready = false, pending = false, usingMain = false
+  let handle = 0, timeSent = 0, lastVideoTime = -1, lastFrame = 0, fps = 0, aspect = 1, latencyMs = 0
+  const videoCallback = typeof video.requestVideoFrameCallback === 'function'
+
+  function currentBackend() {
+    return usingMain ? 'main-thread · wasm/cpu' : 'worker · wasm/cpu'
+  }
+
+  function deliver(hands: RawHand[]) {
+    if (stopped) return
+    pending = false
+    const now = performance.now()
+    const rawLatency = Math.max(0, now - timeSent)
+    latencyMs = latencyMs ? Math.round(latencyMs * 0.65 + rawLatency * 0.35) : Math.round(rawLatency)
+    if (lastFrame && now > lastFrame) {
+      const rate = Math.min(60, 1000 / (now - lastFrame))
+      fps = fps ? 0.75 * fps + 0.25 * rate : rate
+    }
+    lastFrame = now
+    // Discard results from a suspended tab or a stalled inference.
+    onHands({
+      hands: now - timeSent > 450 ? [] : hands,
+      aspect,
+      fps: Math.round(fps),
+      latencyMs,
+      backend: currentBackend(),
+    })
+  }
+
+  function fail() {
+    ready = false
+    pending = false
+    detector?.close()
+    detector = null
+    if (!stopped) onState('error', currentBackend())
+  }
+
+  async function mainFallback() {
+    if (stopped || usingMain) return
+    usingMain = true
+    ready = false
+    pending = false
+    worker?.terminate()
+    worker = null
+    try {
+      sdk = await import('./detector')
+      if (stopped) return
+      const instance = await sdk.createDetector(root)
+      if (stopped) { instance.close(); return }
+      detector = instance
+      ready = true
+      onState('ready', currentBackend())
+    } catch {
+      fail()
+    }
+  }
+
+  function schedule() {
+    if (!stopped) handle = videoCallback ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick)
+  }
+
+  function tick(now: number) {
+    schedule()
+    const minInterval = usingMain ? 90 : 55
+    if (stopped || !ready || pending || document.hidden || video.readyState < 2 || !video.videoWidth ||
+      video.currentTime === lastVideoTime || now - timeSent < minInterval) return
+    lastVideoTime = video.currentTime
+    timeSent = performance.now()
+    pending = true
+    aspect = video.videoWidth / video.videoHeight
+    const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
+    const w = Math.max(1, Math.round(video.videoWidth * scale))
+    const h = Math.max(1, Math.round(video.videoHeight * scale))
+    if (w !== input.width || h !== input.height) { input.width = w; input.height = h }
+    try {
+      brush.drawImage(video, 0, 0, w, h)
+      if (worker) {
+        const target = worker
+        void createImageBitmap(input).then(bitmap => {
+          if (stopped || target !== worker) { bitmap.close(); return }
+          target.postMessage({ type: 'frame', bitmap, timestamp: now }, [bitmap])
+        }).catch(mainFallback)
+      } else if (detector && sdk) {
+        deliver(sdk.unpack(detector.detectForVideo(input, now)))
+      }
+    } catch {
+      if (usingMain) fail()
+      else void mainFallback()
+    }
+  }
+
+  try {
+    if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && typeof createImageBitmap === 'function') {
+      worker = new Worker(root + 'tracker.js')
+      worker.onmessage = ({ data }: MessageEvent<Result>) => {
+        if (stopped || usingMain) return
+        if (data.type === 'ready') { ready = true; onState('ready', currentBackend()) }
+        else if (data.type === 'hands') deliver(data.hands)
+        else void mainFallback()
+      }
+      worker.onerror = () => void mainFallback()
+      worker.postMessage({ type: 'init', root })
+    } else {
+      void mainFallback()
+    }
+  } catch {
+    void mainFallback()
+  }
+  schedule()
+  return () => {
+    stopped = true
+    if (videoCallback) video.cancelVideoFrameCallback(handle)
+    else cancelAnimationFrame(handle)
+    worker?.terminate()
+    detector?.close()
+    input.width = input.height = 0
+  }
+}

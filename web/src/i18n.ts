@@ -1,0 +1,753 @@
+import { createContext, createElement, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+
+export type Lang = 'en' | 'vi'
+
+const STORAGE_KEY = 'softlab.lang'
+
+function readStoredLang(): Lang {
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY)
+    return saved === 'vi' ? 'vi' : 'en'
+  } catch {
+    return 'en'
+  }
+}
+
+export interface Dictionary {
+  brandSlogan: string
+  terminal: {
+    skip: string
+    ready: string
+    promptPlaceholder: string
+    selectRoomPlaceholder: string
+    quickHelp: string
+    quickLs: string
+    quickAbout: string
+    enterroomBtn: string
+    backBtn: string
+    retryBtn: string
+    availableRoomsTitle: string
+    availableBadge: string
+    selectRoomPrompt: string
+    bootLines: readonly string[]
+    helpHeader: string
+    helpCommands: readonly [string, string][]
+    aboutLines: readonly string[]
+    lsHeader: string
+    alreadyRoot: string
+    secretLines: readonly string[]
+    commandNotFound: (cmd: string) => string
+    nodeNotFound: (target: string) => string
+    langSwitched: (lang: Lang) => string
+    langListHeader: string
+    langUsage: string
+    loadingSteps: readonly string[]
+    recoveryCommand: string
+    recoveryOk: readonly string[]
+    accessGranted: string
+    loadErrorTitle: string
+    loadErrorHint: string
+    warnings: readonly {
+      code: string
+      kind: 'warning' | 'error'
+      title: string
+      body: string
+    }[]
+  }
+  room: {
+    description: string
+    terminalBtn: string
+    fullscreen: string
+    exitFullscreen: string
+    fullscreenUnavailable: string
+    loadingRoom: string
+    focusMonitor: string
+    returnToRoom: string
+    openStudio: string
+    zoomOut: string
+    zoomIn: string
+    resetCamera: string
+    webglUnavailable: string
+    openWorkspace: string
+    capabilities: string
+  }
+  monitor: {
+    focus: string
+    room: string
+    expand: string
+    tabs: {
+      camera: string
+      pipeline: string
+      tracking: string
+      system: string
+    }
+  }
+  camera: {
+    standbyTitle: string
+    standbyHint: string
+    initBtn: string
+    openStudio: string
+    awaitingTitle: string
+    awaitingHint: string
+    errorPrefix: string
+    retry: string
+    studio: string
+    live: string
+    mirroredInStudio: string
+    playStream: string
+    front: string
+    rear: string
+    flip: string
+    expand: string
+    stop: string
+    flipCamera: string
+    stopCamera: string
+    returnToMonitor: string
+    workspaceTitle: string
+    privacyNotice: string
+    handPaused: string
+    loadingModel: string
+    trackingError: string
+    showHands: string
+    handDetected: string
+    cameraStandby: string
+    retryModel: string
+    totalLabel: string
+    fingerSingular: string
+    fingerPlural: string
+    gesturesTitle: string
+    gestureGuides: readonly { name: string; desc: string }[]
+    switches: {
+      tracking: string
+      skeleton: string
+      heart: string
+      cube: string
+      portal: string
+    }
+    effects: {
+      heart: string
+      heartPair: string
+      cube: string
+      portal: string
+    }
+    errors: {
+      inAppBlocked: string
+      denied: string
+      unavailable: string
+      busy: string
+      inAppUnsupported: string
+      unknown: string
+      apiUnavailable: string
+      ended: string
+    }
+  }
+  pipeline: {
+    modelLabel: string
+    camLabel: string
+    trackLabel: string
+    infLabel: string
+    latLabel: string
+    stages: {
+      input: string
+      preprocess: string
+      inference: string
+      landmarks: string
+      gesture: string
+      ar: string
+      output: string
+    }
+    states: {
+      idle: string
+      paused: string
+      muted: string
+      standby: string
+      scanning: string
+      handsCount: (n: number, pts: number) => string
+      zeroHands: string
+      skeletonOnly: string
+      frontStream: string
+      rearStream: string
+      preprocessActive: string
+      studioOut: string
+      monitorOut: string
+    }
+  }
+  tracking: {
+    handsDetected: string
+    totalLandmarks: string
+    totalFingers: string
+    trackingFps: string
+    leftHand: string
+    rightHand: string
+    confidence: string
+    gestureAr: string
+    notDetected: string
+    none: string
+    perHandSuffix: string
+  }
+  system: {
+    appVersion: string
+    activeNode: string
+    runtime: string
+    webgl: string
+    cameraStatus: string
+    modelStatus: string
+    inferenceBackend: string
+    renderFps: string
+    inferenceFps: string
+    processingLatency: string
+    paused: string
+    idle: string
+    worker: string
+    mainThread: string
+  }
+}
+
+const en: Dictionary = {
+  brandSlogan: 'a little space for curious minds.',
+  terminal: {
+    skip: 'skip',
+    ready: 'ready',
+    promptPlaceholder: "type 'help' or 'enterroom'...",
+    selectRoomPlaceholder: "type '01', 'vision', or 'back'...",
+    quickHelp: 'help',
+    quickLs: 'ls',
+    quickAbout: 'about',
+    enterroomBtn: 'enterroom',
+    backBtn: 'back',
+    retryBtn: 'retry',
+    availableRoomsTitle: 'available rooms:',
+    availableBadge: 'AVAILABLE',
+    selectRoomPrompt: 'select a room:',
+    bootLines: [
+      'softlab [version 1.0.0]',
+      '',
+      '> initializing environment...',
+      '[ OK ] system initialized',
+      '[ OK ] virtual environment loaded',
+      '[ OK ] node_01 detected',
+      '',
+      'welcome to softlab.',
+      'a little space for curious minds.',
+      '',
+      'available nodes:',
+      '└── node_01 / vision',
+      '',
+      "type 'help' to get started.",
+    ],
+    helpHeader: 'available commands:',
+    helpCommands: [
+      ['help', 'show available commands'],
+      ['about', 'about softlab'],
+      ['ls', 'list available environment nodes'],
+      ['enterroom', 'browse & select a room'],
+      ['enter', 'enter default node (node_01 / vision)'],
+      ['enter vision', 'enter Vision Room directly'],
+      ['lang / language', 'list languages (en / vi)'],
+      ['lang en | vi', 'switch interface language'],
+      ['clear', 'clear terminal output'],
+      ['whoami', 'display current user'],
+      ['date', 'display local date and time'],
+      ['exit', 'return to root terminal'],
+      ['secret', '...'],
+    ],
+    aboutLines: [
+      '>_ softlab — a little space for curious minds.',
+      'an interactive 3D space where each room explores a technical craft.',
+      'currently online: node_01 / vision (on-device computer vision & AR).',
+    ],
+    lsHeader: 'available nodes:',
+    alreadyRoot: "already at root terminal. type 'enterroom' to choose a node.",
+    secretLines: [
+      '┌──────────────────────────────────────────┐',
+      '│  stillness is also a kind of signal.     │',
+      '│  brew warm tea. watch the hands speak.   │',
+      '└──────────────────────────────────────────┘',
+    ],
+    commandNotFound: cmd => `command not found: ${cmd}. type 'help' to get started.`,
+    nodeNotFound: target => `node not found: ${target}. run 'ls' or 'enterroom' to inspect active nodes.`,
+    langSwitched: lang => (lang === 'vi' ? 'language set to Vietnamese (vi).' : 'language set to English (en).'),
+    langListHeader: 'available languages:',
+    langUsage: "usage: 'lang en' or 'lang vi'",
+    loadingSteps: [
+      '> establishing connection...',
+      '> requesting node_01 access...',
+      '> loading visual environment...',
+      '> initializing vision modules...',
+    ],
+    recoveryCommand: '> executing recovery protocol...',
+    recoveryOk: [
+      '[ OK ] environment restored',
+      '[ OK ] connection established',
+      '[ OK ] access granted',
+    ],
+    accessGranted: 'ACCESS GRANTED',
+    loadErrorTitle: 'failed to initialize 3D environment.',
+    loadErrorHint: 'a required scene asset could not be loaded. check your connection and retry.',
+    warnings: [
+      {
+        code: 'WARNING / SIM-01',
+        kind: 'warning',
+        title: 'Subsystem Notice',
+        body: 'Visual subsystem not initialized.',
+      },
+      {
+        code: 'ERROR / SIM-02',
+        kind: 'error',
+        title: 'Handshake Delay',
+        body: 'Environment handshake interrupted.',
+      },
+      {
+        code: 'WARNING / SIM-03',
+        kind: 'warning',
+        title: 'Auto Recovery',
+        body: 'Recovery protocol activated.',
+      },
+    ],
+  },
+  room: {
+    description: 'Computer Vision Environment',
+    terminalBtn: 'terminal',
+    fullscreen: 'Fullscreen',
+    exitFullscreen: 'Exit fullscreen',
+    fullscreenUnavailable: 'Fullscreen mode is unavailable in this browser.',
+    loadingRoom: 'loading',
+    focusMonitor: 'focus monitor',
+    returnToRoom: 'return to room',
+    openStudio: 'open studio',
+    zoomOut: 'Zoom out',
+    zoomIn: 'Zoom in',
+    resetCamera: 'Reset camera view',
+    webglUnavailable: 'WebGL context unavailable on this browser.',
+    openWorkspace: 'open vision workspace',
+    capabilities: 'Camera · Pipeline · Hand Tracking',
+  },
+  monitor: {
+    focus: 'focus',
+    room: 'room',
+    expand: 'expand',
+    tabs: {
+      camera: 'Camera',
+      pipeline: 'Pipeline',
+      tracking: 'Tracking',
+      system: 'System',
+    },
+  },
+  camera: {
+    standbyTitle: 'camera: standby',
+    standbyHint: 'on-device processing · permission requested only on click',
+    initBtn: '> initialize camera',
+    openStudio: 'open studio',
+    awaitingTitle: 'camera: awaiting permission...',
+    awaitingHint: 'allow webcam access in your browser prompt',
+    errorPrefix: 'camera',
+    retry: 'retry',
+    studio: 'studio',
+    live: 'live',
+    mirroredInStudio: 'stream active in expanded studio',
+    playStream: 'play stream',
+    front: 'front',
+    rear: 'rear',
+    flip: 'flip',
+    expand: 'expand',
+    stop: 'stop',
+    flipCamera: 'flip camera',
+    stopCamera: 'stop camera',
+    returnToMonitor: 'return to monitor',
+    workspaceTitle: 'Vision Workspace',
+    privacyNotice: 'on-device inference only — video frames are never uploaded or stored.',
+    handPaused: 'Hand tracking paused',
+    loadingModel: 'Loading MediaPipe hand model…',
+    trackingError: 'Could not initialize hand tracking.',
+    showHands: 'Show your hands in frame',
+    handDetected: 'hand detected',
+    cameraStandby: 'camera standby',
+    retryModel: 'retry model',
+    totalLabel: 'Total',
+    fingerSingular: 'finger',
+    fingerPlural: 'fingers',
+    gesturesTitle: 'Gestures & AR toggles',
+    gestureGuides: [
+      { name: 'Heart', desc: 'Cross thumb and index finger, or form a two-hand heart for ~0.4s.' },
+      { name: 'Energy Cube', desc: 'Open both hands and spread apart; bring palms close to collapse and burst.' },
+      { name: 'Portal', desc: 'Point index up, curl middle/ring/pinky, and extend thumb into an L shape.' },
+    ],
+    switches: {
+      tracking: 'Hand Tracking',
+      skeleton: 'Hand Skeleton',
+      heart: 'Heart',
+      cube: 'Energy Cube',
+      portal: 'Portal',
+    },
+    effects: {
+      heart: 'Heart',
+      heartPair: 'Two-hand heart',
+      cube: 'Energy Cube',
+      portal: 'Energy Portal',
+    },
+    errors: {
+      inAppBlocked: 'In-app browser blocked camera access. Open this page in Safari or Chrome over HTTPS.',
+      denied: 'Camera permission was denied. Enable camera access in your browser settings and retry.',
+      unavailable: 'No webcam detected. Connect a camera and try again.',
+      busy: 'Camera is currently used by another app. Close it and retry.',
+      inAppUnsupported: 'This in-app browser cannot start the webcam. Open the link in Safari or Chrome.',
+      unknown: 'Could not start webcam. Verify camera connection and HTTPS access.',
+      apiUnavailable: 'Webcam requires HTTPS (or localhost) and a compatible browser.',
+      ended: 'Webcam stream ended. Reconnect camera and retry.',
+    },
+  },
+  pipeline: {
+    modelLabel: 'model: MediaPipe HandLandmarker',
+    camLabel: 'cam',
+    trackLabel: 'track',
+    infLabel: 'inf',
+    latLabel: 'lat',
+    stages: {
+      input: 'Camera Input',
+      preprocess: 'Frame Preprocessing',
+      inference: 'Model Inference',
+      landmarks: 'Hand Landmarks',
+      gesture: 'Gesture Recognition',
+      ar: 'AR Rendering',
+      output: 'Output',
+    },
+    states: {
+      idle: 'idle',
+      paused: 'paused',
+      muted: 'muted',
+      standby: 'standby',
+      scanning: 'scanning',
+      handsCount: (n, pts) => `${n} hand(s) · ${pts} pts`,
+      zeroHands: '0 hands',
+      skeletonOnly: 'skeleton',
+      frontStream: 'front stream',
+      rearStream: 'rear stream',
+      preprocessActive: '640px scale · ImageBitmap',
+      studioOut: 'studio',
+      monitorOut: '3d monitor',
+    },
+  },
+  tracking: {
+    handsDetected: 'hands detected',
+    totalLandmarks: 'total landmarks',
+    totalFingers: 'total fingers',
+    trackingFps: 'tracking fps',
+    leftHand: 'left hand',
+    rightHand: 'right hand',
+    confidence: 'confidence',
+    gestureAr: 'gesture / AR',
+    notDetected: 'not detected',
+    none: 'none',
+    perHandSuffix: '21/hand',
+  },
+  system: {
+    appVersion: 'app version',
+    activeNode: 'active node',
+    runtime: 'runtime',
+    webgl: 'webgl',
+    cameraStatus: 'camera status',
+    modelStatus: 'model status',
+    inferenceBackend: 'inference backend',
+    renderFps: 'render fps',
+    inferenceFps: 'inference fps',
+    processingLatency: 'processing latency',
+    paused: 'paused',
+    idle: 'idle',
+    worker: 'web worker',
+    mainThread: 'main thread',
+  },
+}
+
+const vi: Dictionary = {
+  brandSlogan: 'một góc nhỏ cho những tâm hồn tò mò.',
+  terminal: {
+    skip: 'bỏ qua',
+    ready: 'sẵn sàng',
+    promptPlaceholder: "nhập 'help' hoặc 'enterroom'...",
+    selectRoomPlaceholder: "nhập '01', 'vision', hoặc 'back'...",
+    quickHelp: 'help',
+    quickLs: 'ls',
+    quickAbout: 'about',
+    enterroomBtn: 'enterroom',
+    backBtn: 'quay lại',
+    retryBtn: 'thử lại',
+    availableRoomsTitle: 'các phòng hiện có:',
+    availableBadge: 'KHẢ DỤNG',
+    selectRoomPrompt: 'chọn một phòng:',
+    bootLines: [
+      'softlab [phiên bản 1.0.0]',
+      '',
+      '> đang khởi tạo môi trường...',
+      '[ OK ] hệ thống đã sẵn sàng',
+      '[ OK ] môi trường ảo đã nạp',
+      '[ OK ] phát hiện node_01',
+      '',
+      'chào mừng đến với softlab.',
+      'một góc nhỏ cho những tâm hồn tò mò.',
+      '',
+      'các node hiện có:',
+      '└── node_01 / vision',
+      '',
+      "nhập 'help' để bắt đầu.",
+    ],
+    helpHeader: 'danh sách lệnh:',
+    helpCommands: [
+      ['help', 'hiển thị danh sách lệnh'],
+      ['about', 'giới thiệu về softlab'],
+      ['ls', 'liệt kê các node hiện có'],
+      ['enterroom', 'mở trình chọn phòng trong terminal'],
+      ['enter', 'vào node mặc định (node_01 / vision)'],
+      ['enter vision', 'vào thẳng Vision Room'],
+      ['lang / language', 'xem danh sách ngôn ngữ (en / vi)'],
+      ['lang en | vi', 'đổi ngôn ngữ giao diện'],
+      ['clear', 'xóa nội dung terminal'],
+      ['whoami', 'hiển thị người dùng hiện tại'],
+      ['date', 'hiển thị ngày giờ hiện tại'],
+      ['exit', 'quay lại terminal gốc'],
+      ['secret', '...'],
+    ],
+    aboutLines: [
+      '>_ softlab — một góc nhỏ cho những tâm hồn tò mò.',
+      'không gian 3D tương tác nơi mỗi căn phòng đại diện cho một lĩnh vực công nghệ.',
+      'đang hoạt động: node_01 / vision (thị giác máy tính & AR trên thiết bị).',
+    ],
+    lsHeader: 'các node hiện có:',
+    alreadyRoot: "bạn đang ở terminal gốc. nhập 'enterroom' để chọn phòng.",
+    secretLines: [
+      '┌──────────────────────────────────────────┐',
+      '│  sự tĩnh lặng cũng là một tín hiệu.      │',
+      '│  pha ấm trà, đưa tay lên và quan sát.    │',
+      '└──────────────────────────────────────────┘',
+    ],
+    commandNotFound: cmd => `không tìm thấy lệnh: ${cmd}. nhập 'help' để xem hướng dẫn.`,
+    nodeNotFound: target => `không tìm thấy node: ${target}. hãy dùng 'ls' hoặc 'enterroom'.`,
+    langSwitched: lang => (lang === 'vi' ? 'đã chuyển giao diện sang Tiếng Việt (vi).' : 'đã chuyển giao diện sang Tiếng Anh (en).'),
+    langListHeader: 'ngôn ngữ hỗ trợ:',
+    langUsage: "cú pháp: 'lang en' hoặc 'lang vi'",
+    loadingSteps: [
+      '> đang thiết lập kết nối...',
+      '> đang xin quyền truy cập node_01...',
+      '> đang tải môi trường hình ảnh 3D...',
+      '> đang khởi tạo mô-đun thị giác...',
+    ],
+    recoveryCommand: '> đang chạy giao thức khôi phục...',
+    recoveryOk: [
+      '[ OK ] môi trường đã được khôi phục',
+      '[ OK ] kết nối đã thiết lập',
+      '[ OK ] đã cấp quyền truy cập',
+    ],
+    accessGranted: 'ACCESS GRANTED · ĐÃ CẤP QUYỀN',
+    loadErrorTitle: 'không thể khởi tạo không gian 3D.',
+    loadErrorHint: 'tài nguyên scene không thể tải. hãy kiểm tra kết nối và thử lại.',
+    warnings: [
+      {
+        code: 'WARNING / SIM-01',
+        kind: 'warning',
+        title: 'Thông báo hệ thống con',
+        body: 'Phân hệ hiển thị chưa được khởi tạo.',
+      },
+      {
+        code: 'ERROR / SIM-02',
+        kind: 'error',
+        title: 'Gián đoạn bắt tay',
+        body: 'Bắt tay môi trường bị gián đoạn.',
+      },
+      {
+        code: 'WARNING / SIM-03',
+        kind: 'warning',
+        title: 'Khôi phục tự động',
+        body: 'Đã kích hoạt giao thức khôi phục.',
+      },
+    ],
+  },
+  room: {
+    description: 'Môi trường Thị giác Máy tính',
+    terminalBtn: 'terminal',
+    fullscreen: 'Toàn màn hình',
+    exitFullscreen: 'Thoát toàn màn hình',
+    fullscreenUnavailable: 'Trình duyệt chưa hỗ trợ chế độ toàn màn hình.',
+    loadingRoom: 'đang tải',
+    focusMonitor: 'soi màn hình',
+    returnToRoom: 'về góc phòng',
+    openStudio: 'mở studio',
+    zoomOut: 'Thu nhỏ',
+    zoomIn: 'Phóng to',
+    resetCamera: 'Đặt lại góc nhìn',
+    webglUnavailable: 'Trình duyệt này chưa hỗ trợ ngữ cảnh WebGL.',
+    openWorkspace: 'mở vision workspace',
+    capabilities: 'Camera · Pipeline · Theo dõi tay',
+  },
+  monitor: {
+    focus: 'phóng',
+    room: 'phòng',
+    expand: 'mở rộng',
+    tabs: {
+      camera: 'Camera',
+      pipeline: 'Pipeline',
+      tracking: 'Tracking',
+      system: 'System',
+    },
+  },
+  camera: {
+    standbyTitle: 'camera: chờ kích hoạt',
+    standbyHint: 'xử lý trực tiếp trên thiết bị · chỉ xin quyền khi bạn bấm',
+    initBtn: '> initialize camera',
+    openStudio: 'mở studio',
+    awaitingTitle: 'camera: đang chờ cấp quyền...',
+    awaitingHint: 'vui lòng cho phép dùng camera trong hộp thoại trình duyệt',
+    errorPrefix: 'camera',
+    retry: 'thử lại',
+    studio: 'studio',
+    live: 'trực tiếp',
+    mirroredInStudio: 'luồng camera đang mở ở chế độ studio mở rộng',
+    playStream: 'phát luồng video',
+    front: 'trước',
+    rear: 'sau',
+    flip: 'đổi cam',
+    expand: 'mở rộng',
+    stop: 'tắt',
+    flipCamera: 'đổi camera',
+    stopCamera: 'tắt camera',
+    returnToMonitor: 'thu nhỏ về màn hình',
+    workspaceTitle: 'Vision Workspace',
+    privacyNotice: 'xử lý cục bộ trên thiết bị — video không bao giờ được tải lên hay lưu trữ.',
+    handPaused: 'Nhận diện bàn tay đang tắt',
+    loadingModel: 'Đang tải model MediaPipe…',
+    trackingError: 'Không thể khởi tạo nhận diện tay.',
+    showHands: 'Đưa tay vào trước camera',
+    handDetected: 'đã nhận diện tay',
+    cameraStandby: 'camera đang chờ',
+    retryModel: 'tải lại model',
+    totalLabel: 'Tổng',
+    fingerSingular: 'ngón',
+    fingerPlural: 'ngón',
+    gesturesTitle: 'Cử chỉ & hiệu ứng AR',
+    gestureGuides: [
+      { name: 'Trái tim', desc: 'Bắt chéo ngón cái và ngón trỏ, hoặc ghép hai tay tạo trái tim ~0,4 giây.' },
+      { name: 'Khối năng lượng', desc: 'Mở hai bàn tay rồi tách ra; đưa hai lòng bàn tay lại gần để nén và nổ.' },
+      { name: 'Cổng năng lượng', desc: 'Dựng ngón trỏ, gập ba ngón còn lại và mở ngón cái thành hình chữ L.' },
+    ],
+    switches: {
+      tracking: 'Nhận diện tay',
+      skeleton: 'Khung xương tay',
+      heart: 'Trái tim',
+      cube: 'Khối năng lượng',
+      portal: 'Cổng năng lượng',
+    },
+    effects: {
+      heart: 'Trái tim',
+      heartPair: 'Trái tim hai tay',
+      cube: 'Khối năng lượng',
+      portal: 'Cổng năng lượng',
+    },
+    errors: {
+      inAppBlocked: 'Trình duyệt trong ứng dụng đã chặn camera. Hãy mở trang bằng Safari hoặc Chrome qua HTTPS.',
+      denied: 'Quyền camera đã bị từ chối. Hãy bật quyền camera trong cài đặt trình duyệt rồi thử lại.',
+      unavailable: 'Không tìm thấy webcam. Hãy kiểm tra kết nối camera rồi thử lại.',
+      busy: 'Camera đang được ứng dụng khác sử dụng. Hãy đóng ứng dụng đó rồi thử lại.',
+      inAppUnsupported: 'Trình duyệt trong ứng dụng không hỗ trợ bật webcam. Hãy mở liên kết bằng Safari hoặc Chrome.',
+      unknown: 'Không thể bật webcam. Hãy kiểm tra kết nối camera và HTTPS.',
+      apiUnavailable: 'Webcam yêu cầu kết nối HTTPS (hoặc localhost) và trình duyệt tương thích.',
+      ended: 'Luồng webcam đã ngắt. Hãy kết nối lại camera và thử lại.',
+    },
+  },
+  pipeline: {
+    modelLabel: 'model: MediaPipe HandLandmarker',
+    camLabel: 'cam',
+    trackLabel: 'track',
+    infLabel: 'inf',
+    latLabel: 'độ trễ',
+    stages: {
+      input: 'Camera Input',
+      preprocess: 'Frame Preprocessing',
+      inference: 'Model Inference',
+      landmarks: 'Hand Landmarks',
+      gesture: 'Gesture Recognition',
+      ar: 'AR Rendering',
+      output: 'Output',
+    },
+    states: {
+      idle: 'chờ',
+      paused: 'tạm dừng',
+      muted: 'tắt',
+      standby: 'chờ',
+      scanning: 'đang quét',
+      handsCount: (n, pts) => `${n} bàn tay · ${pts} điểm`,
+      zeroHands: '0 bàn tay',
+      skeletonOnly: 'khung xương',
+      frontStream: 'luồng cam trước',
+      rearStream: 'luồng cam sau',
+      preprocessActive: 'thu nhỏ 640px · ImageBitmap',
+      studioOut: 'studio mở rộng',
+      monitorOut: 'màn hình 3D',
+    },
+  },
+  tracking: {
+    handsDetected: 'số bàn tay',
+    totalLandmarks: 'tổng landmarks',
+    totalFingers: 'tổng số ngón',
+    trackingFps: 'tracking fps',
+    leftHand: 'tay trái',
+    rightHand: 'tay phải',
+    confidence: 'độ tin cậy',
+    gestureAr: 'cử chỉ / AR',
+    notDetected: 'chưa thấy',
+    none: 'không có',
+    perHandSuffix: '21/tay',
+  },
+  system: {
+    appVersion: 'phiên bản',
+    activeNode: 'node hiện tại',
+    runtime: 'môi trường chạy',
+    webgl: 'webgl',
+    cameraStatus: 'trạng thái camera',
+    modelStatus: 'trạng thái model',
+    inferenceBackend: 'backend suy luận',
+    renderFps: 'render fps',
+    inferenceFps: 'inference fps',
+    processingLatency: 'độ trễ xử lý',
+    paused: 'đang tắt',
+    idle: 'chờ',
+    worker: 'web worker',
+    mainThread: 'luồng chính',
+  },
+}
+
+const DICTIONARIES: Record<Lang, Dictionary> = { en, vi }
+
+interface I18nContextValue {
+  lang: Lang
+  setLang: (lang: Lang) => void
+  t: Dictionary
+}
+
+const I18nContext = createContext<I18nContextValue | null>(null)
+
+export function I18nProvider({ children }: { children: ReactNode }) {
+  const [lang, setLangState] = useState<Lang>(readStoredLang)
+
+  const setLang = useCallback((next: Lang) => {
+    setLangState(next)
+    try {
+      window.localStorage.setItem(STORAGE_KEY, next)
+    } catch {
+      // Ignore storage quota or private-mode restrictions.
+    }
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.lang = lang
+  }, [lang])
+
+  return createElement(I18nContext.Provider, { value: { lang, setLang, t: DICTIONARIES[lang] } }, children)
+}
+
+export function useI18n() {
+  const ctx = useContext(I18nContext)
+  if (!ctx) throw new Error('useI18n must be used inside I18nProvider')
+  return ctx
+}
+
+export function getDictionary(lang: Lang): Dictionary {
+  return DICTIONARIES[lang]
+}
