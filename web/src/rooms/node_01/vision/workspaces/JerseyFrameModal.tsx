@@ -57,10 +57,8 @@ export default function JerseyFrameModal() {
               <span className="ws-kv-v">#8</span>
             </div>
           </div>
-          <p className="ws-muted" style={{ margin: '6px 0 0' }}>
-            {vi
-              ? 'Trưng bày trong khung hộp espresso tối giản cùng bảng tên đồng ấm.'
-              : 'Framed in a matte espresso shadowbox with warm brass nameplate.'}
+          <p className="ws-note" style={{ marginTop: 6 }}>
+            dm mặt quắp tai dơi, dm MU
           </p>
         </aside>
       </div>
