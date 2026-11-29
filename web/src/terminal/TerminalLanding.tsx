@@ -510,6 +510,22 @@ export function TerminalLanding({
             )}
           </div>
         </section>
+        <aside className="terminal-guide" aria-label="How to enter room">
+          <p className="terminal-guide-row">
+            <span className="terminal-guide-lang">VI</span>
+            <span>
+              Nhập <code>enterroom</code> (hoặc bấm <strong>enterroom</strong>) → chọn{' '}
+              <code>01 / vision</code> để vào phòng 3D.
+            </span>
+          </p>
+          <p className="terminal-guide-row">
+            <span className="terminal-guide-lang">EN</span>
+            <span>
+              Type <code>enterroom</code> (or tap <strong>enterroom</strong>) → select{' '}
+              <code>01 / vision</code> to enter the 3D room.
+            </span>
+          </p>
+        </aside>
         <footer className="terminal-credit">
           <span className="credit-mark">crafted by casablanca.</span>
         </footer>

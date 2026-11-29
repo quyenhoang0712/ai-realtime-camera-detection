@@ -2746,3 +2746,61 @@ button:disabled {
     flex-basis: clamp(82px, 26vw, 96px);
   }
 }
+
+/* Bilingual guide card outside Terminal window */
+.terminal-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: rgb(42 35 29 / 0.62);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--sand);
+}
+
+.terminal-guide-row {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.terminal-guide-lang {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid rgb(135 148 125 / 0.42);
+  color: var(--sage);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.terminal-guide code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--espresso-deep);
+  border: 1px solid var(--border-subtle);
+  color: var(--cream);
+  font-size: 0.72rem;
+}
+
+.terminal-guide strong {
+  color: var(--cream);
+  font-weight: 600;
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .terminal-page.is-kbd-open .terminal-guide {
+    display: none;
+  }
+
+  .terminal-guide {
+    padding: 9px 11px;
+    font-size: 0.7rem;
+  }
+}
