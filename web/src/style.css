@@ -1127,6 +1127,8 @@ button:disabled {
 }
 
 .os-feed-canvas {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -1140,6 +1142,7 @@ button:disabled {
 
 .os-pill {
   position: absolute;
+  z-index: 2;
   top: 6px;
   padding: 2px 7px;
   border-radius: 99px;
@@ -1572,7 +1575,13 @@ button:disabled {
   object-fit: contain;
 }
 
+.camera-image video {
+  z-index: 1;
+}
+
 .hand-layer {
+  z-index: 2;
+  opacity: 1;
   pointer-events: none;
 }
 

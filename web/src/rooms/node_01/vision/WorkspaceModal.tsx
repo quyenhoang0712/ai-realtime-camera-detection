@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import {
   Camera,
   CameraOff,
@@ -34,12 +34,12 @@ export function WorkspaceModal() {
     playBlocked,
     retryPlay,
     retryTracking,
-    registerCanvas,
+    registerOverlayCanvas,
   } = useVision()
 
   const dialogRef = useRef<HTMLDialogElement>(null)
   const previewVideoRef = useRef<HTMLVideoElement>(null)
-  const overlayCanvasRef = useRef<HTMLCanvasElement>(null)
+  const overlayElRef = useRef<HTMLCanvasElement | null>(null)
   const { state, canSwitchCamera, start, stop, switchCamera } = webcam
   const live = state.status === 'live'
   const requesting = state.status === 'requesting'
@@ -65,13 +65,22 @@ export function WorkspaceModal() {
     }
   }, [expanded, activeTab, stream])
 
-  useEffect(() => {
-    if (!expanded || activeTab !== 'camera' || !live) {
-      return
+  const attachOverlayCanvas = useCallback((el: HTMLCanvasElement | null) => {
+    if (el) {
+      overlayElRef.current = el
+      registerOverlayCanvas(el)
+    } else {
+      registerOverlayCanvas(null, overlayElRef.current)
+      overlayElRef.current = null
     }
-    registerCanvas(overlayCanvasRef.current, 'overlay')
-    return () => registerCanvas(null, 'composite')
-  }, [expanded, activeTab, live, registerCanvas])
+  }, [registerOverlayCanvas])
+
+  useEffect(() => {
+    return () => {
+      registerOverlayCanvas(null, overlayElRef.current)
+      overlayElRef.current = null
+    }
+  }, [registerOverlayCanvas])
 
   useEffect(() => {
     if (!expanded) return
@@ -170,7 +179,7 @@ export function WorkspaceModal() {
             <div className="video-surface live">
               <div className={`camera-image ${state.facing === 'user' ? 'mirrored' : ''}`}>
                 <video ref={previewVideoRef} autoPlay muted playsInline aria-label="Live webcam feed" />
-                {settings.tracking && <canvas ref={overlayCanvasRef} className="hand-layer" aria-hidden="true" />}
+                {settings.tracking && <canvas ref={attachOverlayCanvas} className="hand-layer" aria-hidden="true" />}
               </div>
               <span className="live-badge"><i aria-hidden="true" />{t.camera.live.toUpperCase()}</span>
               {settings.tracking && effectLabel && (

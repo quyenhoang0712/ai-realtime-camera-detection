@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,10 +16,11 @@ import { HandCounts, type Hand } from '../../../camera/vision/hands'
 import { defaults, type Settings } from '../../../camera/vision/gestures'
 import { startTracking } from '../../../camera/vision/session'
 import atlasUrl from '../../../camera/vision/particles.png'
+import { createCanvasSlots, resolveCanvasTarget, setCanvasSlot, type CanvasRole } from './canvasRouter'
 import type { WorkspaceId } from './interactions'
 
 export type MonitorTab = 'camera' | 'pipeline' | 'tracking' | 'system'
-export type CanvasMode = 'composite' | 'overlay'
+export type CanvasMode = CanvasRole
 export type ModelStatus = 'idle' | 'loading' | 'ready' | 'error'
 export type WebGLStatus = 'webgl2' | 'webgl' | 'unavailable'
 
@@ -131,7 +133,8 @@ export interface VisionContextValue {
   playBlocked: boolean
   retryPlay: () => void
   retryTracking: () => void
-  registerCanvas: (canvas: HTMLCanvasElement | null, mode: CanvasMode) => void
+  registerCompositeCanvas: (canvas: HTMLCanvasElement | null, expectedExisting?: HTMLCanvasElement | null) => void
+  registerOverlayCanvas: (canvas: HTMLCanvasElement | null, expectedExisting?: HTMLCanvasElement | null) => void
   pipelineStages: PipelineStage[]
   facing: FacingMode
   activeWorkspace: WorkspaceId | null
@@ -188,24 +191,61 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
   const webglStatus = useMemo(detectWebGL, [])
 
   const sharedVideoRef = useRef<HTMLVideoElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const canvasModeRef = useRef<CanvasMode>('composite')
+  const canvasSlotsRef = useRef(createCanvasSlots<HTMLCanvasElement>())
+  const lastDrawnCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const expandedRef = useRef(expanded)
+  const activeTabRef = useRef(activeTab)
   const settingsRef = useRef(settings)
   const facingRef = useRef(webcam.facing)
   const effectsRef = useRef(new Effects())
   const renderFpsRef = useRef(0)
+  const atlasRef = useRef<HTMLImageElement | null>(null)
+
+  useLayoutEffect(() => {
+    expandedRef.current = expanded
+    activeTabRef.current = activeTab
+  }, [expanded, activeTab])
 
   useEffect(() => { settingsRef.current = settings }, [settings])
   useEffect(() => { facingRef.current = webcam.facing }, [webcam.facing])
+  useEffect(() => {
+    const img = new Image()
+    img.src = atlasUrl
+    atlasRef.current = img
+    return () => {
+      atlasRef.current = null
+    }
+  }, [])
 
   const toggleSetting = useCallback((id: keyof Settings) => {
     setSettings(prev => ({ ...prev, [id]: !prev[id] }))
   }, [])
 
-  const registerCanvas = useCallback((canvas: HTMLCanvasElement | null, mode: CanvasMode) => {
-    canvasRef.current = canvas
-    canvasModeRef.current = mode
-  }, [])
+  const registerCompositeCanvas = useCallback(
+    (canvas: HTMLCanvasElement | null, expectedExisting?: HTMLCanvasElement | null) => {
+      setCanvasSlot(canvasSlotsRef.current, 'composite', canvas, expectedExisting)
+      if (canvas === null && expectedExisting && lastDrawnCanvasRef.current === expectedExisting) {
+        const ctx = expectedExisting.getContext('2d')
+        ctx?.setTransform(1, 0, 0, 1, 0, 0)
+        ctx?.clearRect(0, 0, expectedExisting.width, expectedExisting.height)
+        lastDrawnCanvasRef.current = null
+      }
+    },
+    [],
+  )
+
+  const registerOverlayCanvas = useCallback(
+    (canvas: HTMLCanvasElement | null, expectedExisting?: HTMLCanvasElement | null) => {
+      setCanvasSlot(canvasSlotsRef.current, 'overlay', canvas, expectedExisting)
+      if (canvas === null && expectedExisting && lastDrawnCanvasRef.current === expectedExisting) {
+        const ctx = expectedExisting.getContext('2d')
+        ctx?.setTransform(1, 0, 0, 1, 0, 0)
+        ctx?.clearRect(0, 0, expectedExisting.width, expectedExisting.height)
+        lastDrawnCanvasRef.current = null
+      }
+    },
+    [],
+  )
 
   const retryTracking = useCallback(() => {
     setTrackingAttempt(n => n + 1)
@@ -359,8 +399,20 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
       return
     }
 
-    const atlas = new Image()
-    atlas.src = atlasUrl
+    const atlas = atlasRef.current ?? (() => {
+      const img = new Image()
+      img.src = atlasUrl
+      atlasRef.current = img
+      return img
+    })()
+
+    const clearCanvasEl = (el: HTMLCanvasElement | null) => {
+      if (!el) return
+      const c = el.getContext('2d')
+      c?.setTransform(1, 0, 0, 1, 0, 0)
+      c?.clearRect(0, 0, el.width, el.height)
+    }
+
     let raf = 0
     let lastDraw = 0
     let lastFpsCheck = 0
@@ -382,12 +434,19 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
         }
       }
 
-      const target = canvasRef.current
+      const { canvas: target, mode } = resolveCanvasTarget(canvasSlotsRef.current, {
+        expanded: expandedRef.current,
+        activeTab: activeTabRef.current,
+      })
+      if (lastDrawnCanvasRef.current && lastDrawnCanvasRef.current !== target) {
+        clearCanvasEl(lastDrawnCanvasRef.current)
+      }
+      lastDrawnCanvasRef.current = target
       if (!target) return
       const ctx = target.getContext('2d')
       if (!ctx) return
 
-      const maxEdge = canvasModeRef.current === 'composite' ? 640 : 960
+      const maxEdge = mode === 'composite' ? 640 : 960
       const scale = Math.min(1, maxEdge / Math.max(video.videoWidth, video.videoHeight))
       const width = Math.max(1, Math.round(video.videoWidth * scale))
       const height = Math.max(1, Math.round(video.videoHeight * scale))
@@ -399,33 +458,29 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.clearRect(0, 0, width, height)
 
-      const mirroredComposite = canvasModeRef.current === 'composite' && facingRef.current === 'user'
+      const mirroredComposite = mode === 'composite' && facingRef.current === 'user'
       if (mirroredComposite) {
         ctx.setTransform(-height, 0, 0, height, width, 0)
       } else {
         ctx.setTransform(height, 0, 0, height, 0, 0)
       }
 
-      if (canvasModeRef.current === 'composite') {
+      if (mode === 'composite') {
         ctx.drawImage(video, 0, 0, video.videoWidth / video.videoHeight, 1)
       }
 
       if (settingsRef.current.tracking) {
-        effectsRef.current.draw(ctx, video, atlas, settingsRef.current, ms / 1000, false)
+        effectsRef.current.draw(ctx, video, atlas, settingsRef.current, performance.now() / 1000, false)
       }
     }
 
     raf = requestAnimationFrame(draw)
     return () => {
       cancelAnimationFrame(raf)
-      atlas.src = ''
       renderFpsRef.current = 0
-      const target = canvasRef.current
-      if (target) {
-        const ctx = target.getContext('2d')
-        ctx?.setTransform(1, 0, 0, 1, 0, 0)
-        ctx?.clearRect(0, 0, target.width, target.height)
-      }
+      clearCanvasEl(canvasSlotsRef.current.composite)
+      clearCanvasEl(canvasSlotsRef.current.overlay)
+      lastDrawnCanvasRef.current = null
     }
   }, [stream, videoPlaying])
 
@@ -516,7 +571,8 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
     playBlocked,
     retryPlay,
     retryTracking,
-    registerCanvas,
+    registerCompositeCanvas,
+    registerOverlayCanvas,
     pipelineStages,
     facing: webcam.facing,
     activeWorkspace,

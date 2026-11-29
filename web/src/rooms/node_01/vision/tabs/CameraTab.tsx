@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { Camera, CameraOff, Maximize2, Power, RefreshCw, SwitchCamera } from 'lucide-react'
 import { translateEffectName, useVision } from '../VisionContext'
 
@@ -12,22 +12,32 @@ export function CameraTab() {
     setExpanded,
     playBlocked,
     retryPlay,
-    registerCanvas,
+    registerCompositeCanvas,
   } = useVision()
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const canvasElRef = useRef<HTMLCanvasElement | null>(null)
   const { state, canSwitchCamera, start, stop, switchCamera } = webcam
-  const live = state.status === 'live'
   const requesting = state.status === 'requesting'
   const effectLabel = translateEffectName(telemetry.activeEffect, t)
 
+  const attachCompositeCanvas = useCallback(
+    (el: HTMLCanvasElement | null) => {
+      if (el) {
+        canvasElRef.current = el
+        registerCompositeCanvas(el)
+      } else {
+        registerCompositeCanvas(null, canvasElRef.current)
+        canvasElRef.current = null
+      }
+    },
+    [registerCompositeCanvas],
+  )
+
   useEffect(() => {
-    if (!live || expanded) {
-      registerCanvas(null, 'composite')
-      return
+    return () => {
+      registerCompositeCanvas(null, canvasElRef.current)
+      canvasElRef.current = null
     }
-    registerCanvas(canvasRef.current, 'composite')
-    return () => registerCanvas(null, 'composite')
-  }, [live, expanded, registerCanvas])
+  }, [registerCompositeCanvas])
 
   const stopProp = (e: { stopPropagation: () => void }) => e.stopPropagation()
 
@@ -84,7 +94,7 @@ export function CameraTab() {
     <div className="os-panel os-camera-live" onPointerDown={stopProp}>
       <div className="os-feed-frame">
         {!expanded ? (
-          <canvas ref={canvasRef} className="os-feed-canvas" aria-label="Live webcam preview on 3D monitor" />
+          <canvas ref={attachCompositeCanvas} className="os-feed-canvas" aria-label="Live webcam preview on 3D monitor" />
         ) : (
           <div className="os-feed-mirrored-note">{t.camera.mirroredInStudio}</div>
         )}
