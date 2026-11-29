@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Camera,
   CameraOff,
+  Check,
   ChevronDown,
+  Copy,
   Hand,
   LockKeyhole,
   Minimize2,
@@ -31,6 +33,7 @@ export function WorkspaceModal() {
     expanded,
     setExpanded,
     telemetry,
+    videoResolution,
     playBlocked,
     retryPlay,
     retryTracking,
@@ -40,6 +43,7 @@ export function WorkspaceModal() {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const previewVideoRef = useRef<HTMLVideoElement>(null)
   const overlayElRef = useRef<HTMLCanvasElement | null>(null)
+  const [copiedLink, setCopiedLink] = useState(false)
   const { state, canSwitchCamera, start, stop, switchCamera } = webcam
   const live = state.status === 'live'
   const requesting = state.status === 'requesting'
@@ -176,7 +180,14 @@ export function WorkspaceModal() {
       {activeTab === 'camera' ? (
         <>
           {live ? (
-            <div className="video-surface live">
+            <div
+              className="video-surface live"
+              style={
+                videoResolution.width && videoResolution.height
+                  ? { aspectRatio: `${videoResolution.width} / ${videoResolution.height}` }
+                  : undefined
+              }
+            >
               <div className={`camera-image ${state.facing === 'user' ? 'mirrored' : ''}`}>
                 <video ref={previewVideoRef} autoPlay muted playsInline aria-label="Live webcam feed" />
                 {settings.tracking && <canvas ref={attachOverlayCanvas} className="hand-layer" aria-hidden="true" />}
@@ -206,11 +217,31 @@ export function WorkspaceModal() {
                       : t.camera.standbyHint}
                 </p>
                 {!requesting && (
-                  <button type="button" className="button primary" onClick={() => void start()}>
-                    {state.status === 'error'
-                      ? <><RefreshCw size={15} aria-hidden="true" />{t.camera.retry}</>
-                      : <><Camera size={15} aria-hidden="true" />{t.camera.initBtn}</>}
-                  </button>
+                  <div className="feedback-actions">
+                    <button type="button" className="button primary" onClick={() => void start()}>
+                      {state.status === 'error'
+                        ? <><RefreshCw size={15} aria-hidden="true" />{t.camera.retry}</>
+                        : <><Camera size={15} aria-hidden="true" />{t.camera.initBtn}</>}
+                    </button>
+                    {state.status === 'error' && state.kind === 'inapp' && (
+                      <button
+                        type="button"
+                        className="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(window.location.href).catch(() => {})
+                          setCopiedLink(true)
+                          window.setTimeout(() => setCopiedLink(false), 2200)
+                        }}
+                      >
+                        {copiedLink ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                        <span>
+                          {copiedLink
+                            ? (lang === 'vi' ? 'Đã sao chép link' : 'Link copied')
+                            : (lang === 'vi' ? 'Sao chép link (Safari/Chrome)' : 'Copy link for Safari / Chrome')}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             </div>

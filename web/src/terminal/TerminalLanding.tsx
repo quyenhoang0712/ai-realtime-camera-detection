@@ -58,8 +58,10 @@ export function TerminalLanding({
   const [historyIndex, setHistoryIndex] = useState(-1)
 
   const nextId = useRef(0)
+  const pageRef = useRef<HTMLElement>(null)
   const outputRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const promptRowRef = useRef<HTMLFormElement>(null)
 
   const selectingRoom = flow === 'ROOM_SELECTION'
   const entering = isEnteringFlow(flow)
@@ -104,6 +106,25 @@ export function TerminalLanding({
     const el = outputRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [visibleBootCount, lines, booted, flow, loadStep, recoveryStep, sceneError])
+
+  // Track iOS/Android visualViewport height when soft keyboard opens so prompt stays visible.
+  useEffect(() => {
+    const vv = window.visualViewport
+    const page = pageRef.current
+    if (!vv || !page) return
+    const syncViewport = () => {
+      page.style.setProperty('--vv-height', `${Math.round(vv.height)}px`)
+      if (document.activeElement === inputRef.current) {
+        promptRowRef.current?.scrollIntoView({ block: 'nearest' })
+      }
+    }
+    syncViewport()
+    vv.addEventListener('resize', syncViewport)
+    return () => {
+      vv.removeEventListener('resize', syncViewport)
+      page.style.removeProperty('--vv-height')
+    }
+  }, [])
 
   // Keyboard skip for boot or loading sequence
   useEffect(() => {
@@ -238,7 +259,7 @@ export function TerminalLanding({
   const progressBar = `[${'█'.repeat(filledBars)}${'░'.repeat(20 - filledBars)}] ${progressPercent}%`
 
   return (
-    <main className={`terminal-page ${fadingOut ? 'is-fading-out' : ''}`}>
+    <main ref={pageRef} className={`terminal-page ${fadingOut ? 'is-fading-out' : ''}`}>
       <div className="terminal-shell">
         <header className="terminal-header">
           <div className="terminal-brand">
@@ -383,7 +404,7 @@ export function TerminalLanding({
             )}
 
             {booted && !entering && (
-              <form className="terminal-prompt-row" onSubmit={onSubmit}>
+              <form ref={promptRowRef} className="terminal-prompt-row" onSubmit={onSubmit}>
                 <label htmlFor="terminal-cmd" className="prompt-prefix">guest@softlab:~$</label>
                 <span className="prompt-input-wrap">
                   <input
@@ -392,6 +413,11 @@ export function TerminalLanding({
                     type="text"
                     value={input}
                     onChange={e => setInput(e.target.value)}
+                    onFocus={() => {
+                      window.setTimeout(() => {
+                        promptRowRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                      }, 120)
+                    }}
                     onKeyDown={onKeyDown}
                     placeholder={selectingRoom ? t.terminal.selectRoomPlaceholder : t.terminal.promptPlaceholder}
                     autoComplete="off"

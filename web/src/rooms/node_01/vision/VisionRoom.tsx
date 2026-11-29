@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Focus, Maximize, Maximize2, Minimize, Minimize2, Minus, Monitor, Plus, RotateCcw } from 'lucide-react'
+import { ArrowLeft, Check, Copy, Focus, Maximize, Maximize2, Minimize, Minimize2, Minus, Monitor, Plus, RotateCcw } from 'lucide-react'
 import { useI18n } from '../../../i18n'
 import type { RoomCommand, View } from '../../../scene/RoomScene'
 import { getRoom } from '../../registry'
@@ -45,6 +45,7 @@ function VisionRoomShell({
   const [percent, setPercent] = useState(100)
   const [full, setFull] = useState(false)
   const [fullError, setFullError] = useState('')
+  const [copiedFallbackUrl, setCopiedFallbackUrl] = useState(false)
   const [monitorHovered, setMonitorHovered] = useState(false)
   const [markerHovered, setMarkerHovered] = useState(false)
   const [hoveredObject, setHoveredObject] = useState<InteractiveId | null>(null)
@@ -121,18 +122,42 @@ function VisionRoomShell({
 
   const exploring = view === 'room'
   const isFocused = view === 'focused' || view === 'focusing'
+  const touchCapable = typeof window !== 'undefined' && window.matchMedia('(hover: none), (pointer: coarse)').matches
   const canFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled)
   const showHotspot = ready && exploring && !failed && !vision.expanded && !vision.activeWorkspace
-  const showEnterComputer = showHotspot && (monitorHovered || markerHovered)
-  const hoveredMeta = hoveredObject && showHotspot ? INTERACTIVE_REGISTRY[hoveredObject] : null
+  const showEnterComputer = showHotspot && (touchCapable || monitorHovered || markerHovered)
+  const hoveredMeta = hoveredObject && showHotspot && !touchCapable ? INTERACTIVE_REGISTRY[hoveredObject] : null
 
   const fallbackUI = (
     <div className="unavailable">
       <p>&gt; {t.room.webglUnavailable}</p>
-      <button type="button" className="button primary" onClick={() => vision.setExpanded(true)}>
-        <Maximize2 size={15} aria-hidden="true" />
-        <span>{t.room.openWorkspace}</span>
-      </button>
+      {vision.webcam.inAppBrowser && (
+        <p className="ws-muted" style={{ margin: 0, textAlign: 'center', maxWidth: '38ch' }}>
+          {lang === 'vi'
+            ? 'Nếu trình duyệt trong ứng dụng giới hạn WebGL/camera, hãy mở liên kết bằng Safari hoặc Chrome.'
+            : 'If this in-app browser restricts WebGL or camera, open this link in Safari or Chrome.'}
+        </p>
+      )}
+      <div className="feedback-actions">
+        <button type="button" className="button primary" onClick={() => vision.setExpanded(true)}>
+          <Maximize2 size={15} aria-hidden="true" />
+          <span>{t.room.openWorkspace}</span>
+        </button>
+        {vision.webcam.inAppBrowser && (
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(window.location.href).catch(() => {})
+              setCopiedFallbackUrl(true)
+              window.setTimeout(() => setCopiedFallbackUrl(false), 2200)
+            }}
+          >
+            {copiedFallbackUrl ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+            <span>{copiedFallbackUrl ? (lang === 'vi' ? 'Đã sao chép' : 'Copied') : (lang === 'vi' ? 'Sao chép link' : 'Copy link')}</span>
+          </button>
+        )}
+      </div>
     </div>
   )
 
@@ -202,6 +227,7 @@ function VisionRoomShell({
               <Suspense fallback={null}>
                 <RoomScene
                   visible={visible}
+                  paused={vision.expanded || Boolean(vision.activeWorkspace)}
                   view={view}
                   vision={vision}
                   commandRef={command}

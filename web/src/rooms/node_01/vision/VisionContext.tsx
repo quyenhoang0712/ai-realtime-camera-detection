@@ -307,9 +307,19 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
     void video.play().catch(() => {
       if (active) setPlayBlocked(true)
     })
+    const syncResolution = () => {
+      if (video.videoWidth && video.videoHeight) {
+        setVideoResolution({ width: video.videoWidth, height: video.videoHeight })
+      }
+    }
+    window.addEventListener('orientationchange', syncResolution)
+    window.addEventListener('resize', syncResolution)
     return () => {
       active = false
+      window.removeEventListener('orientationchange', syncResolution)
+      window.removeEventListener('resize', syncResolution)
       video.srcObject = null
+      setVideoResolution({ width: 0, height: 0 })
       setVideoPlaying(false)
       setPlayBlocked(false)
     }
@@ -602,6 +612,10 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
           playsInline
           aria-hidden="true"
           onLoadedMetadata={e => {
+            const v = e.currentTarget
+            if (v.videoWidth && v.videoHeight) setVideoResolution({ width: v.videoWidth, height: v.videoHeight })
+          }}
+          onResize={e => {
             const v = e.currentTarget
             if (v.videoWidth && v.videoHeight) setVideoResolution({ width: v.videoWidth, height: v.videoHeight })
           }}

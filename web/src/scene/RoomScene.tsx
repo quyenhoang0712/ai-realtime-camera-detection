@@ -15,6 +15,7 @@ export type RoomCommand = 'closer' | 'farther' | 'reset'
 
 interface SceneProps {
   visible?: boolean
+  paused?: boolean
   view: View
   vision: VisionContextValue
   commandRef: RefObject<((command: RoomCommand) => void) | null>
@@ -34,6 +35,7 @@ const homePosition = roomCenter.clone().add(new T.Vector3(8.15, 6.9, 9.75))
 const displayCenter = new T.Vector3(...monitorPosition).add(new T.Vector3(0, .035, .15))
 const closePosition = displayCenter.clone().add(new T.Vector3(Math.sin(monitorYaw) * 5, .05, Math.cos(monitorYaw) * 5))
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const coarsePointer = () => window.matchMedia('(hover: none), (pointer: coarse)').matches
 
 function findInteractiveId(object: T.Object3D | null): InteractiveId | null {
   let cursor: T.Object3D | null = object
@@ -55,6 +57,7 @@ const NIGHT_SUN = new T.Color('#d9c2a2')
 
 function SceneContent({
   visible = true,
+  paused = false,
   view,
   vision,
   commandRef,
@@ -92,8 +95,11 @@ function SceneContent({
   const frameAvgRef = useRef(16.6)
   const lastFrameAtRef = useRef(0)
 
-  const zoom = Math.min(size.width * (size.width < 650 ? .91 : .80) / 7.78, size.height * .90 / 7.33)
-  const closeZoom = Math.min(size.width * .84 / 1.83, size.height * .78 / 1.13)
+  const isPortrait = size.width < size.height && size.width < 680
+  const zoom = isPortrait
+    ? Math.min(size.width * .84 / 8.28, size.height * .84 / 7.60)
+    : Math.min(size.width * (size.width < 650 ? .88 : .80) / 7.78, size.height * .90 / 7.33)
+  const closeZoom = Math.min(size.width * (isPortrait ? .88 : .84) / 1.83, size.height * .76 / 1.13)
 
   const syncMarkerPosition = () => {
     if (!markerRef.current) return
@@ -122,10 +128,12 @@ function SceneContent({
     }
   }, [room, monitor, onReady, gl])
 
-  // Live retro flip clock update (every 1s checking minute string so demand loop stays idle)
+  // Live retro flip clock update (paused while room is hidden/paused or tab inactive)
   useEffect(() => {
+    if (!visible || paused) return
     let lastStamp = ''
     const tick = () => {
+      if (document.hidden) return
       const now = new Date()
       const stamp = `${vision.clock24h ? '24' : '12'}:${now.getHours()}:${now.getMinutes()}`
       if (stamp !== lastStamp) {
@@ -136,8 +144,12 @@ function SceneContent({
     }
     tick()
     const timer = window.setInterval(tick, 1000)
-    return () => window.clearInterval(timer)
-  }, [clockFace, vision.clock24h, invalidate])
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [clockFace, vision.clock24h, visible, paused, invalidate])
 
   // Apply lighting presets & custom sliders smoothly without moving camera
   useEffect(() => {
@@ -172,9 +184,9 @@ function SceneContent({
     invalidate()
   }, [vision.lighting, lampBulb, lightBarStrip, warmColor, invalidate])
 
-  // Gentle coffee steam drift while visible and not paused
+  // Gentle coffee steam drift while visible, unpaused, and tab visible
   useEffect(() => {
-    if (!visible || vision.decorativePaused || reducedMotion()) {
+    if (!visible || paused || vision.decorativePaused || reducedMotion()) {
       steamGroup.visible = !vision.decorativePaused
       invalidate()
       return
@@ -182,6 +194,7 @@ function SceneContent({
     steamGroup.visible = true
     let phase = 0
     const timer = window.setInterval(() => {
+      if (document.hidden) return
       phase += 0.18
       steamGroup.children.forEach((child, idx) => {
         const mesh = child as T.Mesh
@@ -191,9 +204,9 @@ function SceneContent({
         mat.opacity = 0.14 + (Math.sin(phase + idx * 1.2) + 1) * 0.06
       })
       invalidate()
-    }, 125)
+    }, 150)
     return () => window.clearInterval(timer)
-  }, [visible, vision.decorativePaused, steamGroup, invalidate])
+  }, [visible, paused, vision.decorativePaused, steamGroup, invalidate])
 
   useLayoutEffect(() => {
     if (view === 'room' && controls.current) {
@@ -338,8 +351,8 @@ function SceneContent({
 
     <primitive
       object={room}
-      onPointerMove={(event: { object: T.Object3D; stopPropagation: () => void }) => {
-        if (view !== 'room' || vision.expanded || vision.activeWorkspace) return
+      onPointerMove={(event: { pointerType?: string; object: T.Object3D; stopPropagation: () => void }) => {
+        if (event.pointerType === 'touch' || view !== 'room' || paused) return
         const id = findInteractiveId(event.object)
         if (id) event.stopPropagation()
         updateHoveredObject(id)
@@ -347,8 +360,9 @@ function SceneContent({
       onPointerOut={() => {
         updateHoveredObject(null)
       }}
-      onClick={(event: { delta: number; object: T.Object3D; stopPropagation: () => void }) => {
-        if (event.delta > 4 || view !== 'room' || vision.expanded || vision.activeWorkspace) return
+      onClick={(event: { pointerType?: string; delta: number; object: T.Object3D; stopPropagation: () => void }) => {
+        const maxDelta = event.pointerType === 'touch' || coarsePointer() ? 10 : 4
+        if (event.delta > maxDelta || view !== 'room' || paused) return
         const id = findInteractiveId(event.object)
         if (!id) return
         event.stopPropagation()
@@ -359,8 +373,8 @@ function SceneContent({
 
     <primitive
       object={monitor}
-      onPointerMove={(event: { object: T.Object3D; stopPropagation: () => void }) => {
-        if (view !== 'room' || vision.expanded || vision.activeWorkspace) return
+      onPointerMove={(event: { pointerType?: string; object: T.Object3D; stopPropagation: () => void }) => {
+        if (event.pointerType === 'touch' || view !== 'room' || paused) return
         event.stopPropagation()
         const id = findInteractiveId(event.object)
         if (id === 'lighting_bar') {
@@ -375,8 +389,9 @@ function SceneContent({
         setHover(false)
         if (hoveredIdRef.current === 'lighting_bar') updateHoveredObject(null)
       }}
-      onClick={(event: { delta: number; object: T.Object3D; stopPropagation: () => void }) => {
-        if (event.delta > 4 || view !== 'room' || vision.expanded || vision.activeWorkspace) return
+      onClick={(event: { pointerType?: string; delta: number; object: T.Object3D; stopPropagation: () => void }) => {
+        const maxDelta = event.pointerType === 'touch' || coarsePointer() ? 10 : 4
+        if (event.delta > maxDelta || view !== 'room' || paused) return
         event.stopPropagation()
         const id = findInteractiveId(event.object)
         if (id === 'lighting_bar') {
@@ -393,7 +408,7 @@ function SceneContent({
         distanceFactor={1}
         position={[0, 0.035, 0.147]}
         zIndexRange={[10, 0]}
-        style={{ pointerEvents: 'auto' }}
+        style={{ pointerEvents: paused ? 'none' : 'auto' }}
       >
         <MonitorOS vision={vision} onHoverChange={setHover} />
       </Html>
@@ -403,12 +418,13 @@ function SceneContent({
       ref={controls}
       makeDefault
       target={roomCenter}
-      enabled={view === 'room'}
+      enabled={view === 'room' && !paused}
       enablePan={false}
       enableDamping
       dampingFactor={.11}
       rotateSpeed={.66}
       zoomSpeed={.75}
+      touches={{ ONE: T.TOUCH.ROTATE, TWO: T.TOUCH.DOLLY_ROTATE }}
       minAzimuthAngle={.08}
       maxAzimuthAngle={1.43}
       minPolarAngle={.64}
@@ -420,11 +436,14 @@ function SceneContent({
 }
 
 export default function RoomScene(props: SceneProps) {
+  const active = props.visible !== false && !props.paused
+  const coarse = typeof window !== 'undefined' && coarsePointer()
+
   return (
     <Canvas
       orthographic
-      frameloop="demand"
-      dpr={[1, window.matchMedia('(pointer: coarse)').matches ? 1.35 : 1.7]}
+      frameloop={active ? 'demand' : 'never'}
+      dpr={[1, coarse ? 1.25 : 1.7]}
       camera={{ position: homePosition.toArray(), zoom: 70, near: .1, far: 70 }}
       shadows={{ type: T.VSMShadowMap }}
       gl={{ alpha: true, antialias: true, powerPreference: 'low-power' }}

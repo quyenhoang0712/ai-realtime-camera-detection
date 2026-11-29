@@ -10,14 +10,15 @@ export type CameraState =
   | { status: 'live'; stream: MediaStream; facing: FacingMode }
   | { status: 'error'; kind: CameraErrorKind; errorKey: CameraErrorKey }
 
-function isInAppBrowser() {
-  if (typeof navigator === 'undefined') return false
-  return /Instagram|FBAN|FBAV|Line\/|MicroMessenger/i.test(navigator.userAgent)
+export function detectInAppBrowser(ua?: string): boolean {
+  const agent = ua ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '')
+  if (!agent) return false
+  return /Instagram|FBAN|FBAV|Line\/|MicroMessenger/i.test(agent)
 }
 
 function classifyError(error: unknown): { kind: CameraErrorKind; errorKey: CameraErrorKey } {
   const name = error instanceof DOMException ? error.name : ''
-  const inApp = isInAppBrowser()
+  const inApp = detectInAppBrowser()
   if (name === 'NotAllowedError' || name === 'SecurityError') {
     return { kind: inApp ? 'inapp' : 'denied', errorKey: inApp ? 'inAppBlocked' : 'denied' }
   }
@@ -34,6 +35,7 @@ export function useWebcam() {
   const [state, setState] = useState<CameraState>({ status: 'standby' })
   const [facing, setFacing] = useState<FacingMode>('user')
   const [canSwitchCamera, setCanSwitchCamera] = useState(false)
+  const inAppBrowser = detectInAppBrowser()
   const active = useRef<MediaStream | null>(null)
   const generation = useRef(0)
 
@@ -66,7 +68,7 @@ export function useWebcam() {
     release()
     const request = generation.current
     if (!navigator.mediaDevices?.getUserMedia) {
-      const inApp = isInAppBrowser()
+      const inApp = detectInAppBrowser()
       setState({
         status: 'error',
         kind: inApp ? 'inapp' : 'unsupported',
@@ -127,7 +129,7 @@ export function useWebcam() {
     }
   }, [release, stop, refreshDevices])
 
-  return { state, facing, canSwitchCamera, start, stop, switchCamera }
+  return { state, facing, canSwitchCamera, inAppBrowser, start, stop, switchCamera }
 }
 
 export type Webcam = ReturnType<typeof useWebcam>

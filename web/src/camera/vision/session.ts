@@ -11,12 +11,31 @@ export interface TrackingSample {
   backend: string
 }
 
+export function computeInferenceProfile(opts: {
+  usingMain: boolean
+  isMobile: boolean
+  latencyMs: number
+  hardwareConcurrency?: number
+}): { maxInputEdge: number; minIntervalMs: number } {
+  const constrained = opts.isMobile || (opts.hardwareConcurrency ?? 8) <= 4
+  const maxInputEdge = constrained ? 480 : 640
+  let minIntervalMs = opts.usingMain
+    ? (constrained ? 115 : 90)
+    : (constrained ? 75 : 55)
+  if (opts.latencyMs > 65) {
+    minIntervalMs = Math.min(140, minIntervalMs + 25)
+  }
+  return { maxInputEdge, minIntervalMs }
+}
+
 export function startTracking(
   video: HTMLVideoElement,
   onHands: (sample: TrackingSample) => void,
   onState: (state: 'ready' | 'error', backend?: string) => void,
 ) {
   const root = new URL(import.meta.env.BASE_URL + 'hand-vision/', document.baseURI).href
+  const isMobile = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
+  const hwCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined
   const input = document.createElement('canvas')
   const brush = input.getContext('2d', { alpha: false })!
   let worker: Worker | null = null
@@ -85,14 +104,19 @@ export function startTracking(
 
   function tick(now: number) {
     schedule()
-    const minInterval = usingMain ? 90 : 55
+    const profile = computeInferenceProfile({
+      usingMain,
+      isMobile,
+      latencyMs,
+      hardwareConcurrency: hwCores,
+    })
     if (stopped || !ready || pending || document.hidden || video.readyState < 2 || !video.videoWidth ||
-      video.currentTime === lastVideoTime || now - timeSent < minInterval) return
+      video.currentTime === lastVideoTime || now - timeSent < profile.minIntervalMs) return
     lastVideoTime = video.currentTime
     timeSent = performance.now()
     pending = true
     aspect = video.videoWidth / video.videoHeight
-    const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
+    const scale = Math.min(1, profile.maxInputEdge / Math.max(video.videoWidth, video.videoHeight))
     const w = Math.max(1, Math.round(video.videoWidth * scale))
     const h = Math.max(1, Math.round(video.videoHeight * scale))
     if (w !== input.width || h !== input.height) { input.width = w; input.height = h }
