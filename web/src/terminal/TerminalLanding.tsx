@@ -5,7 +5,7 @@ import { ROOM_REGISTRY, type RoomId } from '../rooms/registry'
 import { autocompleteCommand, QUICK_TERMINAL_COMMANDS, runTerminalCommand, type TerminalLine } from './commands'
 import { computeLoadingProgress, isEnteringFlow, type FlowState } from './flow'
 
-const BOOT_DELAYS = [80, 140, 260, 520, 820, 1120, 1240, 1420, 1620, 1740, 1860, 2020, 2120, 2260]
+const BOOT_DELAYS = [80, 140, 260, 520, 820, 1120, 1240, 1420, 1620, 1740, 1860, 2020, 2120, 2240, 2340, 2440]
 
 interface TerminalLandingProps {
   flow: FlowState
@@ -510,22 +510,6 @@ export function TerminalLanding({
             )}
           </div>
         </section>
-        <aside className="terminal-guide" aria-label="How to enter room">
-          <p className="terminal-guide-row">
-            <span className="terminal-guide-lang">VI</span>
-            <span>
-              Nhập <code>enterroom</code> (hoặc bấm <strong>enterroom</strong>) → chọn{' '}
-              <code>01 / vision</code> để vào phòng 3D.
-            </span>
-          </p>
-          <p className="terminal-guide-row">
-            <span className="terminal-guide-lang">EN</span>
-            <span>
-              Type <code>enterroom</code> (or tap <strong>enterroom</strong>) → select{' '}
-              <code>01 / vision</code> to enter the 3D room.
-            </span>
-          </p>
-        </aside>
         <footer className="terminal-credit">
           <span className="credit-mark">crafted by casablanca.</span>
         </footer>
@@ -563,7 +547,9 @@ export function TerminalLanding({
 }
 
 function lineToneClass(line: string, index: number) {
-  if (index === 0 || line === 'available nodes:' || line === 'các node hiện có:') return 'tone-sand'
+  if (index === 0 || line === 'available nodes:' || line === 'các node hiện có:' || line.startsWith('EN:') || line.startsWith('VI:')) {
+    return 'tone-sand'
+  }
   if (line.startsWith('[ OK ]') || line.startsWith('└──')) return 'tone-sage'
   if (line.startsWith('>') || line.startsWith('type ') || line.startsWith('nhập ') || line.startsWith('a little') || line.startsWith('một góc')) {
     return 'tone-muted'

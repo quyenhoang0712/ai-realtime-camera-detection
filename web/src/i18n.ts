@@ -233,7 +233,9 @@ const en: Dictionary = {
       'available nodes:',
       '└── node_01 / vision',
       '',
-      "type 'help' to get started.",
+      "EN: type 'enterroom' (or tap 'enterroom') -> select '01 / vision' to enter the 3D room.",
+      "VI: nhập 'enterroom' (hoặc bấm 'enterroom') -> chọn '01 / vision' để vào phòng 3D.",
+      "type 'help' to see all commands.",
     ],
     helpHeader: 'available commands:',
     helpCommands: [
@@ -488,7 +490,9 @@ const vi: Dictionary = {
       'các node hiện có:',
       '└── node_01 / vision',
       '',
-      "nhập 'help' để bắt đầu.",
+      "VI: nhập 'enterroom' (hoặc bấm 'enterroom') -> chọn '01 / vision' để vào phòng 3D.",
+      "EN: type 'enterroom' (or tap 'enterroom') -> select '01 / vision' to enter the 3D room.",
+      "nhập 'help' để xem toàn bộ lệnh.",
     ],
     helpHeader: 'danh sách lệnh:',
     helpCommands: [
