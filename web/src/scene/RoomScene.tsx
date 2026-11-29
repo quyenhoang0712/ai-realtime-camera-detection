@@ -334,7 +334,7 @@ function SceneContent({
     <directionalLight ref={fillLightRef} position={[4, 4, -4]} color="#e8d6be" intensity={.85} />
     <pointLight ref={ceilingPointRef} position={[.4, 2.85, -1.55]} color="#ffdcb0" intensity={.95} distance={4.2} />
     <pointLight ref={lampPointRef} position={[-1.65, 1.72, -1.48]} color="#ffcf88" intensity={1.3} distance={2.8} />
-    <pointLight ref={barPointRef} position={[.24, 2.46, -1.06]} color="#ffdfae" intensity={1.05} distance={2.6} />
+    <pointLight ref={barPointRef} position={[.19, 2.46, -1.10]} color="#ffdfae" intensity={1.05} distance={2.6} />
 
     <primitive
       object={room}

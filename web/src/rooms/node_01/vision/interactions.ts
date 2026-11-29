@@ -42,7 +42,7 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
   main_computer: {
     id: 'main_computer',
     workspace: 'vision_workspace',
-    anchor: [0.24, 2.58, -1.24],
+    anchor: [0.19, 2.58, -1.30],
     name: { en: 'Main Monitor', vi: 'Màn hình chính' },
     description: {
       en: 'Vision Workspace & Webcam Studio',
@@ -108,7 +108,7 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
   bruno_jersey: {
     id: 'bruno_jersey',
     workspace: 'jersey_display',
-    anchor: [0.24, 3.18, -2.14],
+    anchor: [0.19, 3.22, -2.14],
     name: { en: 'MU #8 · Bruno Fernandes', vi: 'Áo MU #8 · Bruno Fernandes' },
     description: {
       en: 'Framed Manchester United home kit',
@@ -152,7 +152,7 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
   lighting_bar: {
     id: 'lighting_bar',
     workspace: 'lighting_panel',
-    anchor: [0.24, 2.68, -1.24],
+    anchor: [0.19, 2.68, -1.28],
     name: { en: 'Monitor Light Bar', vi: 'Đèn thanh màn hình' },
     description: {
       en: 'Warm overhead task lighting',

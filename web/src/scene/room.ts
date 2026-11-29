@@ -16,8 +16,8 @@ import type { InteractiveId } from '../rooms/node_01/vision/interactions'
 
 const halfPi = Math.PI / 2
 const deskSurfaceY = 1.225
-export const monitorPosition: V3 = [0.24, 2.02, -1.30]
-export const monitorYaw = 0.13
+export const monitorPosition: V3 = [0.19, 2.02, -1.34]
+export const monitorYaw = 0
 
 function tagInteractive(group: T.Object3D, id: InteractiveId): T.Object3D {
   group.userData.interactiveId = id
@@ -206,20 +206,20 @@ function buildPorscheGalleryAndShelf(): T.Group {
   tagInteractive(car, 'porsche_model')
   container.add(car)
 
-  // Shadowbox Manchester United #8 Bruno Fernandes jersey frame behind main monitor
+  // Shadowbox Manchester United #8 Bruno Fernandes jersey frame centered behind monitor
   const jerseyModel = new Model()
-  const jx = 0.24
-  const jy = 2.66
+  const jx = monitorPosition[0]
+  const jy = 2.74
   const jw = 0.88
-  const jh = 1.08
-  jerseyModel.box([jx, jy, -2.20], [jw, jh, .064], '#3b2e26', .016)
-  jerseyModel.box([jx, jy, -2.18], [jw - .07, jh - .07, .024], '#ede4d3', .006)
+  const jh = 1.04
+  jerseyModel.box([jx, jy, -2.204], [jw, jh, .056], '#3b2e26', .014)
+  jerseyModel.box([jx, jy, -2.186], [jw - .06, jh - .06, .024], '#241c17', .006)
   picture(
     jerseyModel.group,
-    [jw - .13, jh - .13],
-    [jx, jy, -2.166],
+    [jw - .09, jh - .09],
+    [jx, jy, -2.170],
     [0, 0, 0],
-    new T.MeshStandardMaterial({ map: brunoJerseyPoster(), roughness: .86 }),
+    new T.MeshStandardMaterial({ map: brunoJerseyPoster(), roughness: .88 }),
   )
   const jerseyGroup = jerseyModel.finish()
   tagInteractive(jerseyGroup, 'bruno_jersey')
@@ -278,10 +278,10 @@ function buildDesk(m: Model) {
   // Linen/sand desk mat.
   m.box([.19, 1.245, -.89], [2.16, .022, .84], '#b8a082', .009)
   m.box([.20, 1.257, -.89], [2.11, .010, .805], '#d8c3a5', .004)
-  // Monitor foot and neck in warm brushed aluminum/ivory.
-  m.box([.24, 1.265, -1.36], [.80, .062, .43], '#b9ab96', .029, [0, monitorYaw, 0], 'metal')
-  m.box([.24, 1.294, -1.36], [.76, .048, .4], '#ebe3d4', .022, [0, monitorYaw, 0], 'metal')
-  m.box([.24, 1.46, -1.40], [.19, .33, .145], '#cfc2ae', .032, [-.09, monitorYaw, 0], 'metal')
+  // Monitor foot and neck aligned straight with desk & display center.
+  m.box([monitorPosition[0], 1.265, -1.39], [.80, .062, .43], '#b9ab96', .029, [0, monitorYaw, 0], 'metal')
+  m.box([monitorPosition[0], 1.294, -1.39], [.76, .048, .4], '#ebe3d4', .022, [0, monitorYaw, 0], 'metal')
+  m.box([monitorPosition[0], 1.46, -1.43], [.19, .33, .145], '#cfc2ae', .032, [-.09, monitorYaw, 0], 'metal')
 
   const kx = -.06, kz = -.72
   m.box([kx, 1.296, kz], [1.15, .064, .41], '#a68a64', .029)
