@@ -11,6 +11,7 @@ import {
   createClockTexture,
 } from './artwork'
 import { Model, picture, type V3 } from './geometry'
+import { buildWindowWall } from './sideWindow'
 import { buildPorscheGT3RS } from './porscheModel'
 import type { InteractiveId } from '../rooms/node_01/vision/interactions'
 
@@ -27,44 +28,6 @@ function tagInteractive(group: T.Object3D, id: InteractiveId): T.Object3D {
   return group
 }
 
-const doorCenterZ = 1.33
-const doorWidth = 1.32
-const doorEdges = [doorCenterZ - doorWidth / 2, doorCenterZ + doorWidth / 2] as const
-
-function buildSideDoor(m: Model) {
-  const height = 2.66
-  const sill = .025
-  const casing = .077
-  const z = doorCenterZ
-  // The wall face is at x=-2.643. The reveal sits behind the oak leaf,
-  // with the cream casing and lever projecting into the room.
-  m.box([-2.622, sill + height / 2, z], [.058, height, doorWidth], '#77624d', .023)
-  for (const edge of doorEdges) {
-    const inner = edge < z ? edge + casing / 2 : edge - casing / 2
-    const postHeight = height - casing
-    m.box([-2.58, sill + postHeight / 2, inner], [.14, postHeight, casing], '#dbc6a7', .016)
-  }
-  m.box([-2.58, sill + height - casing / 2, z], [.14, casing, doorWidth], '#e2d1b4', .016)
-  m.box([-2.584, sill + .016, z], [.145, .032, doorWidth], '#aa8b69', .012)
-  const leafWidth = doorWidth - 2 * casing - .029
-  const leafHeight = height - casing - .059
-  m.box([-2.593, sill + .043 + leafHeight / 2, z], [.065, leafHeight, leafWidth], '#c5a37a', .016)
-
-  // A framed upper light with two narrow mullions follows the room's joinery.
-  m.box([-2.556, 2.114, z], [.024, .577, leafWidth - .20], '#967b5f', .014)
-  m.box([-2.543, 2.114, z], [.014, .525, leafWidth - .252], '#ebdcc2', .006)
-  for (const offset of [-.15, .15]) {
-    m.box([-2.532, 2.114, z + offset], [.018, .528, .027], '#bfa17d', .006)
-  }
-  // A shallow inset below the light and a brushed bronze return lever.
-  m.box([-2.557, .97, z], [.014, 1.48, leafWidth - .20], '#b99a74', .007)
-  m.box([-2.548, .97, z], [.012, 1.435, leafWidth - .244], '#ccb08a', .006)
-  const latchZ = z - leafWidth / 2 + .118
-  m.cylinder([-2.528, 1.105, latchZ], .048, .048, .021, '#795f44', 'metal', [0, 0, halfPi])
-  m.rod([-2.52, 1.105, latchZ], [-2.463, 1.105, latchZ], .017, '#926f49')
-  m.box([-2.463, 1.105, latchZ + .076], [.035, .036, .184], '#9b7953', .014, [0, 0, 0], 'metal')
-}
-
 function buildShell(m: Model) {
   // Matte espresso plinth, mocha reveal seam, sand slab and natural timber floor.
   m.box([0, -.32, 0], [5.78, .25, 4.98], '#2d251f', .12)
@@ -74,38 +37,26 @@ function buildShell(m: Model) {
 
   const wallHeight = 3.72
   m.box([0, wallHeight / 2, -2.36], [5.82, wallHeight, .25], '#efe8da', .075)
-  m.box([-2.77, wallHeight / 2, 0], [.25, wallHeight, 4.93], '#ebe3d3', .075)
+  const updateWindow = buildWindowWall(m)
   m.box([.02, .111, -2.202], [5.70, .17, .085], '#e0d3be', .027)
-  // Stop trim at the jambs so the doorway meets the floor on both sides.
-  function trim(x: number, y: number, depth: number, height: number, start: number, end: number, color: string, bevel: number) {
-    for (const [a, b] of [[start, doorEdges[0]], [doorEdges[1], end]]) {
-      m.box([x, y, (a + b) / 2], [depth, height, b - a], color, bevel)
-    }
-  }
-  trim(-2.61, .111, .085, .17, -2.405, 2.445, '#dcd0ba', .027)
+  m.box([-2.61, .111, .02], [.085, .17, 4.85], '#dcd0ba', .027)
   // Beveled top coping catches warm overhead light and finishes the open edges.
   m.box([0, 3.73, -2.36], [5.83, .085, .27], '#e9dfd0', .04)
   m.box([-2.77, 3.73, .01], [.27, .085, 4.91], '#e5dac8', .04)
 
   picture(m.group, [5.64, 3.59], [.015, 1.86, -2.234], [0, 0, 0], new T.MeshStandardMaterial({ map: wallFinish(false), roughness: .94 }))
-  picture(m.group, [4.75, 3.59], [-2.643, 1.86, .005], [0, halfPi, 0], new T.MeshStandardMaterial({ map: wallFinish(true), roughness: .94 }))
 
   // Subtle Japandi fluted wood wainscoting along the lower left wall.
-  trim(-2.625, .49, .065, .76, -2.30, 2.40, '#cbb494', .025)
-  for (let i = 0; i < 15; i++) {
-    const z = -2.16 + i * .32
-    if (z + .022 < doorEdges[0] || z - .022 > doorEdges[1]) {
-      m.box([-2.584, .50, z], [.034, .68, .044], '#d8c3a5', .014)
-    }
-  }
-  trim(-2.582, .872, .12, .056, -2.31, 2.41, '#e2d2ba', .021)
-  buildSideDoor(m)
+  m.box([-2.625, .49, .05], [.065, .76, 4.70], '#cbb494', .025)
+  for (let i = 0; i < 15; i++) m.box([-2.584, .50, -2.16 + i * .32], [.034, .68, .044], '#d8c3a5', .014)
+  m.box([-2.582, .872, .05], [.12, .056, 4.72], '#e2d2ba', .021)
   for (let i = 0; i < 3; i++) m.box([2.13 + i * .11, -.089, 2.5405], [.064, .023, .011], '#7f6752', .005)
 
   // Woven Japandi cream/mocha floor rug beneath the chair (sits flush over floor).
   m.box([.54, .022, .76], [2.22, .010, 1.92], '#cbb597', .004, [0, -.04, 0], 'soft')
   m.box([.54, .024, .76], [2.04, .009, 1.74], '#e5dac6', .003, [0, -.04, 0], 'soft')
   m.box([.54, .025, .76], [1.94, .008, 1.64], '#dfd2be', .003, [0, -.04, 0], 'soft')
+  return updateWindow
 }
 
 function buildShelfAndPegboard(): T.Group {
@@ -549,6 +500,7 @@ function buildNotebookAndPen() {
 
 export interface RoomHandles {
   room: T.Group
+  updateWindow: ReturnType<typeof buildWindowWall>
   clockFace: ReturnType<typeof createClockTexture>
   lampBulb: T.MeshStandardMaterial
   laptopDisplay: T.MeshStandardMaterial
@@ -557,7 +509,7 @@ export interface RoomHandles {
 
 export function makeRoom(): RoomHandles {
   const m = new Model()
-  buildShell(m)
+  const updateWindow = buildShell(m)
   buildDesk(m)
   buildPlant(m)
   m.group.add(buildChair())
@@ -590,6 +542,7 @@ export function makeRoom(): RoomHandles {
 
   return {
     room: m.finish(),
+    updateWindow,
     clockFace,
     lampBulb: bulbMat,
     laptopDisplay,

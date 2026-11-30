@@ -80,7 +80,7 @@ function SceneContent({
   const lastPercent = useRef(100)
 
   const keyLightRef = useRef<T.DirectionalLight>(null)
-  const { room, clockFace, lampBulb, laptopDisplay, steamGroup } = useMemo(makeRoom, [])
+  const { room, updateWindow, clockFace, lampBulb, laptopDisplay, steamGroup } = useMemo(makeRoom, [])
   const { monitor, display, lightBarStrip } = useMemo(makeMonitor, [])
   const projected = useMemo(() => new T.Vector3(), [])
   const { lightBarOn, deskLampOn, warmth, brightness } = vision.lighting
@@ -153,10 +153,11 @@ function SceneContent({
   // The shadow camera is static between periods. Re-bake only when the sun moves.
   useLayoutEffect(() => {
     if (keyLightRef.current) keyLightRef.current.shadow.needsUpdate = true
+    updateWindow(vision.daypart)
     gl.toneMappingExposure = mood.exposure
     laptopDisplay.emissiveIntensity = mood.laptop
     invalidate()
-  }, [mood, gl, laptopDisplay, invalidate])
+  }, [vision.daypart, mood, gl, laptopDisplay, updateWindow, invalidate])
 
   useLayoutEffect(() => {
     lampBulb.emissive.copy(warmColor)
