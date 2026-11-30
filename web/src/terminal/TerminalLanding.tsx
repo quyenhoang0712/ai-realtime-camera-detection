@@ -5,7 +5,7 @@ import { ROOM_REGISTRY, type RoomId } from '../rooms/registry'
 import { autocompleteCommand, QUICK_TERMINAL_COMMANDS, runTerminalCommand, type TerminalLine } from './commands'
 import { computeLoadingProgress, isEnteringFlow, type FlowState } from './flow'
 
-const BOOT_DELAYS = [80, 140, 260, 520, 820, 1120, 1240, 1420, 1620, 1740, 1860, 2020, 2120, 2240, 2340, 2440]
+const BOOT_DELAYS = [80, 140, 260, 520, 820, 1120, 1240, 1420, 1620, 1740, 1860, 2020, 2120, 2240, 2360]
 
 interface TerminalLandingProps {
   flow: FlowState
@@ -547,7 +547,7 @@ export function TerminalLanding({
 }
 
 function lineToneClass(line: string, index: number) {
-  if (index === 0 || line === 'available nodes:' || line === 'các node hiện có:' || line.startsWith('EN:') || line.startsWith('VI:')) {
+  if (index === 0 || line === 'available nodes:' || line === 'các node hiện có:' || line.includes('enterroom')) {
     return 'tone-sand'
   }
   if (line.startsWith('[ OK ]') || line.startsWith('└──')) return 'tone-sage'
