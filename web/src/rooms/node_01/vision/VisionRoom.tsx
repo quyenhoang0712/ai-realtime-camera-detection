@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, Check, Copy, Focus, Maximize, Maximize2, Minimize, Minimize2, Minus, Monitor, Plus, RotateCcw } from 'lucide-react'
+import { LightingSelect } from './LightingSelect'
 import { useI18n } from '../../../i18n'
 import type { RoomCommand, View } from '../../../scene/RoomScene'
 import { getRoom } from '../../registry'
@@ -164,7 +165,8 @@ function VisionRoomShell({
 
   return (
     <main
-      className={`lab view-${view} ${visible ? 'is-visible' : 'is-preloading'} ${vision.lighting.preset === 'night' ? 'is-night' : ''}`}
+      className={`lab view-${view} ${visible ? 'is-visible' : 'is-preloading'}`}
+      data-daypart={vision.daypart}
       aria-hidden={!visible}
     >
       <div className="space-backdrop" aria-hidden="true" />
@@ -182,6 +184,7 @@ function VisionRoomShell({
           </p>
         </div>
 
+        <LightingSelect />
         <div className="top-actions">
           <div className="lang-switch" role="group" aria-label="Language">
             <button type="button" className="lang-btn" aria-pressed={lang === 'en'} onClick={() => setLang('en')}>

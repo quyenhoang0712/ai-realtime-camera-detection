@@ -171,8 +171,8 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
     anchor: [-1.78, 1.88, -1.62],
     name: { en: 'Desk Lamp', vi: 'Đèn bàn' },
     description: {
-      en: 'Warm lighting & Day/Night presets',
-      vi: 'Điều chỉnh ánh sáng & chế độ Ngày/Đêm',
+      en: 'Desk lights and time of day',
+      vi: 'Đèn bàn và thời điểm trong ngày',
     },
     tooltip: { en: '> adjust lighting', vi: '> chỉnh ánh sáng' },
   },

@@ -6,6 +6,7 @@ import type { ComponentRef } from 'react'
 import * as T from 'three'
 import { makeMonitor, makeRoom, monitorPosition, monitorYaw } from './room'
 import { disposeModel } from './geometry'
+import { roomLight } from './lighting'
 import { MonitorOS } from '../rooms/node_01/vision/MonitorOS'
 import type { VisionContextValue } from '../rooms/node_01/vision/VisionContext'
 import { INTERACTIVE_REGISTRY, type InteractiveId } from '../rooms/node_01/vision/interactions'
@@ -51,9 +52,7 @@ interface Pose { eye: T.Vector3; target: T.Vector3; zoom: number }
 interface Move { from: Pose; to: Pose; start: number; duration: number; arrival?: 'room' | 'focused' }
 
 const NEUTRAL_WARM = new T.Color('#fff4e2')
-const AMBER_WARM = new T.Color('#ffcb84')
-const DAY_SUN = new T.Color('#ffe9c8')
-const NIGHT_SUN = new T.Color('#d9c2a2')
+const AMBER_WARM = new T.Color('#ffb879')
 
 function SceneContent({
   visible = true,
@@ -80,17 +79,17 @@ function SceneContent({
   const hoveredIdRef = useRef<InteractiveId | null>(null)
   const lastPercent = useRef(100)
 
-  const hemiRef = useRef<T.HemisphereLight>(null)
   const keyLightRef = useRef<T.DirectionalLight>(null)
-  const fillLightRef = useRef<T.DirectionalLight>(null)
-  const ceilingPointRef = useRef<T.PointLight>(null)
-  const lampPointRef = useRef<T.PointLight>(null)
-  const barPointRef = useRef<T.PointLight>(null)
-
-  const { room, clockFace, lampBulb, steamGroup } = useMemo(makeRoom, [])
+  const { room, clockFace, lampBulb, laptopDisplay, steamGroup } = useMemo(makeRoom, [])
   const { monitor, display, lightBarStrip } = useMemo(makeMonitor, [])
   const projected = useMemo(() => new T.Vector3(), [])
-  const warmColor = useMemo(() => new T.Color(), [])
+  const { lightBarOn, deskLampOn, warmth, brightness } = vision.lighting
+  const mood = roomLight[vision.daypart]
+  const warmColor = useMemo(() => NEUTRAL_WARM.clone().lerp(AMBER_WARM, warmth), [warmth])
+  const sunlight = useMemo(
+    () => new T.Color(mood.sun).multiply(new T.Color('white').lerp(AMBER_WARM, warmth * .26)),
+    [mood, warmth],
+  )
   const lastMetricEmitRef = useRef(0)
   const frameAvgRef = useRef(16.6)
   const lastFrameAtRef = useRef(0)
@@ -151,38 +150,21 @@ function SceneContent({
     }
   }, [clockFace, vision.clock24h, visible, paused, invalidate])
 
-  // Apply lighting presets & custom sliders smoothly without moving camera
-  useEffect(() => {
-    const { lightBarOn, deskLampOn, brightness, warmth, preset } = vision.lighting
-    const isNight = preset === 'night'
-    warmColor.copy(NEUTRAL_WARM).lerp(AMBER_WARM, warmth)
-    const roomScale = brightness * (isNight ? 0.42 : 1.0)
-
-    if (hemiRef.current) hemiRef.current.intensity = 1.55 * roomScale
-    if (keyLightRef.current) {
-      keyLightRef.current.intensity = 2.1 * roomScale
-      keyLightRef.current.color.copy(isNight ? NIGHT_SUN : DAY_SUN).lerp(warmColor, warmth * 0.45)
-    }
-    if (fillLightRef.current) fillLightRef.current.intensity = 0.85 * roomScale
-    if (ceilingPointRef.current) {
-      ceilingPointRef.current.intensity = 0.95 * (isNight ? 0.45 : 1.0) * brightness
-      ceilingPointRef.current.color.copy(warmColor)
-    }
-    if (lampPointRef.current) {
-      lampPointRef.current.intensity = deskLampOn ? (isNight ? 2.6 : 1.35) * brightness : 0
-      lampPointRef.current.color.copy(warmColor)
-    }
-    if (barPointRef.current) {
-      barPointRef.current.intensity = lightBarOn ? (isNight ? 2.1 : 1.1) * brightness : 0
-      barPointRef.current.color.copy(warmColor)
-    }
-
-    lampBulb.emissive.copy(warmColor)
-    lampBulb.emissiveIntensity = deskLampOn ? 1.5 * brightness : 0.05
-    lightBarStrip.emissive.copy(warmColor)
-    lightBarStrip.emissiveIntensity = lightBarOn ? 1.25 * brightness : 0.05
+  // The shadow camera is static between periods. Re-bake only when the sun moves.
+  useLayoutEffect(() => {
+    if (keyLightRef.current) keyLightRef.current.shadow.needsUpdate = true
+    gl.toneMappingExposure = mood.exposure
+    laptopDisplay.emissiveIntensity = mood.laptop
     invalidate()
-  }, [vision.lighting, lampBulb, lightBarStrip, warmColor, invalidate])
+  }, [mood, gl, laptopDisplay, invalidate])
+
+  useLayoutEffect(() => {
+    lampBulb.emissive.copy(warmColor)
+    lampBulb.emissiveIntensity = deskLampOn ? mood.lamp * brightness : .025
+    lightBarStrip.emissive.copy(warmColor)
+    lightBarStrip.emissiveIntensity = lightBarOn ? mood.bar * brightness : .025
+    invalidate()
+  }, [mood, lightBarOn, deskLampOn, brightness, warmColor, lampBulb, lightBarStrip, invalidate])
 
   // Gentle coffee steam drift while visible, unpaused, and tab visible
   useEffect(() => {
@@ -291,7 +273,7 @@ function SceneContent({
       }
     }
 
-    const glow = hover.current && view === 'room' ? .26 : .15
+    const glow = mood.monitor + (hover.current && view === 'room' ? .14 : 0)
     if (Math.abs(display.emissiveIntensity - glow) > .004) {
       display.emissiveIntensity = T.MathUtils.damp(display.emissiveIntensity, glow, 10, Math.min(delta, .05))
       invalidate()
@@ -337,17 +319,17 @@ function SceneContent({
   }
 
   return <>
-    <hemisphereLight ref={hemiRef} color="#fff6e6" groundColor="#8c745c" intensity={1.55} />
-    <directionalLight ref={keyLightRef} position={[3.8, 8, 5.2]} color="#ffe9c8" intensity={2.1} castShadow
+    <hemisphereLight color={mood.sky} groundColor={mood.ground} intensity={mood.ambient * brightness} />
+    <directionalLight ref={keyLightRef} position={mood.direction} color={sunlight} intensity={mood.sunPower * brightness} castShadow
       shadow-mapSize-width={1024} shadow-camera-left={-5} shadow-camera-right={5}
       shadow-mapSize-height={1024} shadow-camera-top={5} shadow-camera-bottom={-5}
       shadow-camera-near={.3} shadow-camera-far={20} shadow-bias={-.00035} shadow-normalBias={.017}
-      shadow-intensity={.58} shadow-radius={8} shadow-blurSamples={12}
-      shadow-autoUpdate={false} shadow-needsUpdate={true} />
-    <directionalLight ref={fillLightRef} position={[4, 4, -4]} color="#e8d6be" intensity={.85} />
-    <pointLight ref={ceilingPointRef} position={[.4, 2.85, -1.55]} color="#ffdcb0" intensity={.95} distance={4.2} />
-    <pointLight ref={lampPointRef} position={[-1.65, 1.72, -1.48]} color="#ffcf88" intensity={1.3} distance={2.8} />
-    <pointLight ref={barPointRef} position={[.19, 2.46, -1.10]} color="#ffdfae" intensity={1.05} distance={2.6} />
+      shadow-intensity={mood.shadowStrength} shadow-radius={mood.shadowRadius} shadow-blurSamples={12}
+      shadow-autoUpdate={false} />
+    <directionalLight position={[4, 4, -4]} color={mood.fill} intensity={mood.fillPower * brightness} />
+    <pointLight position={[.4, 2.85, -1.55]} color={warmColor} intensity={mood.ceiling * brightness} distance={4.2} />
+    <pointLight position={[-1.65, 1.72, -1.48]} color={warmColor} intensity={deskLampOn ? mood.lamp * brightness : 0} distance={2.8} />
+    <pointLight position={[.19, 2.46, -1.10]} color={warmColor} intensity={lightBarOn ? mood.bar * brightness : 0} distance={2.6} />
 
     <primitive
       object={room}
@@ -436,7 +418,7 @@ function SceneContent({
 }
 
 export default function RoomScene(props: SceneProps) {
-  const active = props.visible !== false && !props.paused
+  const active = props.visible !== false && (!props.paused || props.vision.activeWorkspace === 'lighting_panel')
   const coarse = typeof window !== 'undefined' && coarsePointer()
 
   return (

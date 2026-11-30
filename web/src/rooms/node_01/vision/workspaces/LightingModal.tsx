@@ -1,9 +1,9 @@
-import { Moon, Sun } from 'lucide-react'
+import { LightingSelect } from '../LightingSelect'
 import { useVision } from '../VisionContext'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
 export default function LightingModal() {
-  const { lang, lighting, setLighting, applyLightingPreset } = useVision()
+  const { lang, lighting, setLighting } = useVision()
   const vi = lang === 'vi'
 
   return (
@@ -14,31 +14,10 @@ export default function LightingModal() {
     >
       <div className="ws-grid">
         <div className="ws-card">
-          <h4>{vi ? 'Chế độ nhanh' : 'Studio Presets'}</h4>
-          <div className="ws-chip-row">
-            <button
-              type="button"
-              className="ws-chip"
-              aria-pressed={lighting.preset === 'day'}
-              onClick={() => applyLightingPreset('day')}
-            >
-              <Sun size={14} style={{ marginRight: 6, verticalAlign: -2 }} aria-hidden="true" />
-              {vi ? 'Ban ngày (Day)' : 'Day Mode'}
-            </button>
-            <button
-              type="button"
-              className="ws-chip"
-              aria-pressed={lighting.preset === 'night'}
-              onClick={() => applyLightingPreset('night')}
-            >
-              <Moon size={14} style={{ marginRight: 6, verticalAlign: -2 }} aria-hidden="true" />
-              {vi ? 'Ban đêm (Night)' : 'Night Mode'}
-            </button>
-          </div>
+          <h4>{vi ? 'Ánh sáng trong phòng' : 'Room lighting'}</h4>
+          <LightingSelect />
           <p className="ws-muted" style={{ margin: 0 }}>
-            {vi
-              ? 'Night Mode giảm ánh sáng môi trường và làm nổi bật ánh đèn vàng ấm trên mặt bàn.'
-              : 'Night Mode softens ambient fill while emphasizing the warm desk lamp and monitor bar.'}
+            {vi ? 'Chế độ tự động dùng giờ địa phương trên thiết bị.' : 'Auto follows the local time on your device.'}
           </p>
         </div>
 

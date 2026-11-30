@@ -2002,10 +2002,71 @@ button:disabled {
 }
 
 /* ── Node_01 Expanded Interactive Workspace & Tooltips ───────────────────── */
-.lab.is-night .space-backdrop {
-  background:
-    radial-gradient(ellipse 62% 52% at 50% 48%, rgb(58 43 34 / 0.24) 0%, rgb(17 13 11 / 0) 78%),
-    linear-gradient(165deg, #1b1613 0%, #14100e 58%, #0d0b09 100%);
+.lab[data-daypart='morning'] .space-backdrop {
+  background: radial-gradient(ellipse at 40% 42%, #493d30 0%, #2a241d 54%, #1c1915 100%);
+}
+.lab[data-daypart='day'] .space-backdrop {
+  background: radial-gradient(ellipse at 50% 42%, #49443b 0%, #302c25 52%, #201d19 100%);
+}
+.lab[data-daypart='sunset'] .space-backdrop {
+  background: radial-gradient(ellipse at 68% 53%, #533725 0%, #302220 54%, #201a1c 100%);
+}
+.lab[data-daypart='night'] .space-backdrop {
+  background: radial-gradient(ellipse at 49% 58%, #302d31 0%, #1e1e26 53%, #15151a 100%);
+}
+.lab[data-daypart='night'] .monitor-os {
+  background-color: #353127;
+  filter: brightness(1.12);
+  box-shadow: 0 0 16px 3px rgb(248 224 178 / 0.38), inset 0 0 24px rgb(0 0 0 / 0.22);
+}
+.lab[data-daypart='sunset'] .monitor-os {
+  box-shadow: 0 0 9px rgb(255 215 163 / 0.17), inset 0 0 24px rgb(0 0 0 / 0.30);
+}
+
+.lighting-select {
+  position: relative;
+  display: inline-grid;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--target-size);
+  padding: 6px 24px 6px 32px;
+  font-size: .77rem;
+}
+.lighting-value { white-space: nowrap; }
+.lighting-select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.lighting-select:focus-within { outline: 2px solid var(--sage); outline-offset: 2px; }
+.lighting-select option { color: var(--cream); background: var(--espresso); }
+.lighting-select svg { position: absolute; pointer-events: none; }
+.lighting-select svg:first-child { left: 9px; color: var(--sage); }
+.lighting-select svg:last-child { right: 8px; }
+
+.topbar > .lighting-select { margin-inline-start: auto; }
+@media (max-width: 620px) {
+  .lab .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'brand mode' 'meta meta' 'actions actions';
+    gap: 4px 8px;
+  }
+  .topbar .brand-stack { display: contents; }
+  .topbar .brand { grid-area: brand; }
+  .topbar .room-meta { grid-area: meta; }
+  .topbar > .lighting-select { grid-area: mode; }
+  .topbar > .lighting-select { font-size: .72rem; }
+  .topbar .top-actions { grid-area: actions; gap: 5px; }
+}
+
+@media (max-width: 360px) {
+  .topbar .lighting-period { display: none; }
 }
 
 .object-tooltip {

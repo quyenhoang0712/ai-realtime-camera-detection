@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react'
 import { useI18n, type Dictionary, type Lang } from '../../../i18n'
@@ -18,6 +19,7 @@ import { startTracking } from '../../../camera/vision/session'
 import atlasUrl from '../../../camera/vision/particles.png'
 import { createCanvasSlots, resolveCanvasTarget, setCanvasSlot, type CanvasRole } from './canvasRouter'
 import type { WorkspaceId } from './interactions'
+import { localDaypart, type Daypart, type LightingMode } from '../../../scene/lighting'
 
 export type MonitorTab = 'camera' | 'pipeline' | 'tracking' | 'system'
 export type CanvasMode = CanvasRole
@@ -29,7 +31,7 @@ export interface LightingState {
   deskLampOn: boolean
   brightness: number
   warmth: number
-  preset: 'day' | 'night'
+  preset: LightingMode
 }
 
 export const DEFAULT_LIGHTING: LightingState = {
@@ -37,8 +39,30 @@ export const DEFAULT_LIGHTING: LightingState = {
   deskLampOn: true,
   brightness: 1,
   warmth: 0.45,
-  preset: 'day',
+  preset: 'auto',
 }
+
+// A minute-aligned check also picks up local clock and time-zone adjustments.
+// Resume events catch up immediately after the browser or device was sleeping.
+function watchLocalClock(notify: () => void) {
+  let timer: number
+  const refresh = () => {
+    window.clearTimeout(timer)
+    notify()
+    timer = window.setTimeout(refresh, 60_000 - Date.now() % 60_000)
+  }
+  refresh()
+  window.addEventListener('focus', refresh)
+  window.addEventListener('pageshow', refresh)
+  document.addEventListener('visibilitychange', refresh)
+  return () => {
+    window.clearTimeout(timer)
+    window.removeEventListener('focus', refresh)
+    window.removeEventListener('pageshow', refresh)
+    document.removeEventListener('visibilitychange', refresh)
+  }
+}
+const manualClock = () => () => {}
 
 export interface SceneMetrics {
   renderFps: number
@@ -143,8 +167,9 @@ export interface VisionContextValue {
   clock24h: boolean
   setClock24h: (use24h: boolean) => void
   lighting: LightingState
+  daypart: Daypart
   setLighting: (patch: Partial<LightingState>) => void
-  applyLightingPreset: (preset: 'day' | 'night') => void
+  applyLightingPreset: (preset: LightingMode) => void
   decorativePaused: boolean
   setDecorativePaused: (paused: boolean) => void
   sceneMetrics: SceneMetrics
@@ -181,6 +206,10 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId | null>(null)
   const [clock24h, setClock24h] = useState(true)
   const [lighting, setLightingState] = useState<LightingState>(DEFAULT_LIGHTING)
+  const daypart = useSyncExternalStore(
+    lighting.preset === 'auto' ? watchLocalClock : manualClock,
+    () => lighting.preset === 'auto' ? localDaypart(new Date()) : lighting.preset,
+  )
   const [decorativePaused, setDecorativePaused] = useState(false)
   const [sceneMetrics, setSceneMetrics] = useState<SceneMetrics>(INITIAL_SCENE_METRICS)
   const [videoResolution, setVideoResolution] = useState<{ width: number; height: number }>({ width: 0, height: 0 })
@@ -269,10 +298,8 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
     setLightingState(prev => ({ ...prev, ...patch }))
   }, [])
 
-  const applyLightingPreset = useCallback((preset: 'day' | 'night') => {
-    setLightingState(preset === 'day'
-      ? { lightBarOn: true, deskLampOn: false, brightness: 1.04, warmth: 0.35, preset: 'day' }
-      : { lightBarOn: true, deskLampOn: true, brightness: 0.72, warmth: 0.85, preset: 'night' })
+  const applyLightingPreset = useCallback((preset: LightingMode) => {
+    setLightingState(prev => ({ ...prev, preset }))
   }, [])
 
   const captureSharedFrame = useCallback((mirror = false) => {
@@ -591,6 +618,7 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
     clock24h,
     setClock24h,
     lighting,
+    daypart,
     setLighting,
     applyLightingPreset,
     decorativePaused,
