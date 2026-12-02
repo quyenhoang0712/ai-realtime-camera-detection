@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { porschePoster } from '../../../../scene/artwork'
+import { porschePoster } from '../../../../scene/archive/personalArtwork'
 import { useVision } from '../VisionContext'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
@@ -62,7 +62,7 @@ export default function PorscheGalleryModal() {
     <WorkspaceDialog
       slug="porsche_gallery"
       title={vi ? 'Bộ sưu tập ảnh Porsche 911' : 'Porsche 911 Photography Gallery'}
-      subtitle={vi ? 'Ấn phẩm tối giản trung tính treo trên tường phải' : 'Neutral automotive study prints framed on the studio wall'}
+      subtitle={vi ? 'Ấn phẩm ô tô trong kho lưu trữ Softlab' : 'Automotive study prints from the Softlab archive'}
       wide
     >
       <div className="ws-split" style={{ gridTemplateColumns: 'minmax(0, 1fr) 260px' }}>

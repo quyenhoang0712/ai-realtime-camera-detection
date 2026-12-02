@@ -3,6 +3,7 @@ import { ArrowLeft, Check, Copy, Focus, Maximize, Maximize2, Minimize, Minimize2
 import { LightingSelect } from './LightingSelect'
 import { useI18n } from '../../../i18n'
 import type { RoomCommand, View } from '../../../scene/RoomScene'
+import type { RoomRevealPhase } from '../../../transition/types'
 import { getRoom } from '../../registry'
 import { INTERACTIVE_REGISTRY, type InteractiveId } from './interactions'
 import { detectWebGL, useVision, VisionProvider } from './VisionContext'
@@ -24,6 +25,7 @@ class SceneBoundary extends Component<
 
 interface VisionRoomShellProps {
   visible: boolean
+  revealPhase: RoomRevealPhase
   view: View
   setView: (view: View) => void
   onSceneReady: () => void
@@ -33,6 +35,7 @@ interface VisionRoomShellProps {
 
 function VisionRoomShell({
   visible,
+  revealPhase,
   view,
   setView,
   onSceneReady,
@@ -163,11 +166,20 @@ function VisionRoomShell({
     </div>
   )
 
+  const revealClass =
+    revealPhase === 'active'
+      ? 'is-visible'
+      : revealPhase === 'revealing'
+        ? 'is-revealing'
+        : revealPhase === 'behind-voxels'
+          ? 'is-behind-voxels'
+          : 'is-preloading'
+
   return (
     <main
-      className={`lab view-${view} ${visible ? 'is-visible' : 'is-preloading'}`}
+      className={`lab view-${view} ${revealClass}`}
       data-daypart={vision.daypart}
-      aria-hidden={!visible}
+      aria-hidden={revealPhase !== 'active'}
     >
       <div className="space-backdrop" aria-hidden="true" />
 
@@ -230,8 +242,9 @@ function VisionRoomShell({
             >
               <Suspense fallback={null}>
                 <RoomScene
-                  visible={visible}
+                  visible={visible || revealPhase !== 'hidden'}
                   paused={vision.expanded || Boolean(vision.activeWorkspace)}
+                  revealPhase={revealPhase}
                   view={view}
                   vision={vision}
                   commandRef={command}
@@ -371,12 +384,19 @@ function VisionRoomShell({
 
 interface VisionRoomProps {
   visible: boolean
+  revealPhase?: RoomRevealPhase
   onSceneReady: () => void
   onSceneError: (msg: string) => void
   onExitToTerminal: () => void
 }
 
-export function VisionRoom({ visible, onSceneReady, onSceneError, onExitToTerminal }: VisionRoomProps) {
+export function VisionRoom({
+  visible,
+  revealPhase = 'active',
+  onSceneReady,
+  onSceneError,
+  onExitToTerminal,
+}: VisionRoomProps) {
   const [view, setView] = useState<View>('room')
   const focusMonitor = useCallback(() => setView('focusing'), [])
   const unfocusMonitor = useCallback(() => setView('returning'), [])
@@ -389,6 +409,7 @@ export function VisionRoom({ visible, onSceneReady, onSceneError, onExitToTermin
     >
       <VisionRoomShell
         visible={visible}
+        revealPhase={revealPhase}
         view={view}
         setView={setView}
         onSceneReady={onSceneReady}

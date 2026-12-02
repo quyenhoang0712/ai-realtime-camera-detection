@@ -6,8 +6,12 @@ import {
   executeDevCommand,
 } from '../src/rooms/node_01/vision/workspaces/devTerminalEngine.ts'
 
-test('interactive registry contains all 13 bilingual objects with valid workspaces', () => {
-  assert.equal(INTERACTIVE_LIST.length, 13)
+test('interactive registry contains the active studio’s bilingual objects with valid workspaces', () => {
+  const activeIds = INTERACTIVE_LIST.map(item => item.id).sort()
+  assert.deepEqual(activeIds, [
+    'bookshelf', 'clock', 'coffee', 'compute_node', 'hidden_archive', 'lighting_bar',
+    'lighting_lamp', 'macbook', 'main_computer', 'notebook', 'speakers',
+  ])
   for (const item of INTERACTIVE_LIST) {
     assert.equal(INTERACTIVE_REGISTRY[item.id], item)
     assert.ok(item.name.en.length > 0 && item.name.vi.length > 0)
@@ -15,7 +19,7 @@ test('interactive registry contains all 13 bilingual objects with valid workspac
     assert.equal(item.anchor.length, 3)
   }
   assert.equal(INTERACTIVE_REGISTRY.hidden_archive.workspace, 'hidden_archive')
-  assert.equal(INTERACTIVE_REGISTRY.porsche_model.workspace, 'vehicle_vision')
+  assert.equal(INTERACTIVE_REGISTRY.compute_node.workspace, 'vehicle_vision')
 })
 
 test('dev terminal engine handles whitelisted commands, blocks arbitrary commands, and autocompletes', () => {

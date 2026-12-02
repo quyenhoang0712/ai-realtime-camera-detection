@@ -1,15 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei/core/OrbitControls.js'
-import { Html } from '@react-three/drei/web/Html.js'
+import { AdaptiveDpr } from '@react-three/drei/core/AdaptiveDpr.js'
 import type { ComponentRef } from 'react'
 import * as T from 'three'
-import { makeMonitor, makeRoom, monitorPosition, monitorYaw } from './room'
+import { makeMonitor, makeRoom, monitorPosition, monitorYaw, monitorScale, floorLampPosition, lampPosition, barPosition } from './room'
 import { disposeModel } from './geometry'
 import { roomLight } from './lighting'
 import { MonitorOS } from '../rooms/node_01/vision/MonitorOS'
 import type { VisionContextValue } from '../rooms/node_01/vision/VisionContext'
 import { INTERACTIVE_REGISTRY, type InteractiveId } from '../rooms/node_01/vision/interactions'
+import type { RoomRevealPhase } from '../transition/types'
 
 export type View = 'room' | 'focusing' | 'focused' | 'returning'
 export type RoomCommand = 'closer' | 'farther' | 'reset'
@@ -17,6 +18,7 @@ export type RoomCommand = 'closer' | 'farther' | 'reset'
 interface SceneProps {
   visible?: boolean
   paused?: boolean
+  revealPhase?: RoomRevealPhase
   view: View
   vision: VisionContextValue
   commandRef: RefObject<((command: RoomCommand) => void) | null>
@@ -31,10 +33,11 @@ interface SceneProps {
   onReady: () => void
 }
 
-const roomCenter = new T.Vector3(0, 1.68, 0)
-const homePosition = roomCenter.clone().add(new T.Vector3(8.15, 6.9, 9.75))
-const displayCenter = new T.Vector3(...monitorPosition).add(new T.Vector3(0, .035, .15))
-const closePosition = displayCenter.clone().add(new T.Vector3(Math.sin(monitorYaw) * 5, .05, Math.cos(monitorYaw) * 5))
+const roomCenter = new T.Vector3(0, 1.61, 0)
+const homePosition = roomCenter.clone().add(new T.Vector3(8.8, 7.6, 10.8))
+const entrancePosition = roomCenter.clone().add(new T.Vector3(10.1, 8.6, 12.2))
+const displayCenter = new T.Vector3(...monitorPosition).add(new T.Vector3(Math.sin(monitorYaw) * .046 * monitorScale, 0, Math.cos(monitorYaw) * .046 * monitorScale))
+const closePosition = displayCenter.clone().add(new T.Vector3(Math.sin(monitorYaw) * 1.12, .014, Math.cos(monitorYaw) * 1.12))
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const coarsePointer = () => window.matchMedia('(hover: none), (pointer: coarse)').matches
 
@@ -57,11 +60,13 @@ const AMBER_WARM = new T.Color('#ffb879')
 function SceneContent({
   visible = true,
   paused = false,
+  revealPhase = 'active',
   view,
   vision,
   commandRef,
   markerRef,
   tooltipRef,
+  screenRef,
   onMonitorHover,
   onHoverInteractive,
   onSelectInteractive,
@@ -69,20 +74,25 @@ function SceneContent({
   onArrive,
   onZoom,
   onReady,
-}: SceneProps) {
+}: SceneProps & { screenRef: RefObject<HTMLDivElement | null> }) {
   const { camera: rawCamera, size, invalidate, gl } = useThree()
   const camera = rawCamera as T.OrthographicCamera
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
   const move = useRef<Move | null>(null)
   const saved = useRef<Pose | null>(null)
   const hover = useRef(false)
+  const hoverAnchor = useMemo(() => new T.Vector3(), [])
   const hoveredIdRef = useRef<InteractiveId | null>(null)
   const lastPercent = useRef(100)
 
   const keyLightRef = useRef<T.DirectionalLight>(null)
-  const { room, updateWindow, clockFace, lampBulb, laptopDisplay, steamGroup } = useMemo(makeRoom, [])
+  const { room, updateWindow, clockFace, lampBulb, laptopDisplay, steamGroup, secondaryDisplay, lantern, cabinetLighting, shelfWash } = useMemo(makeRoom, [])
   const { monitor, display, lightBarStrip } = useMemo(makeMonitor, [])
   const projected = useMemo(() => new T.Vector3(), [])
+  const screenCorners = useMemo(() => [
+    new T.Vector3(-.805, .43, .046), new T.Vector3(.805, .43, .046), new T.Vector3(-.805, -.43, .046),
+  ].map(v => monitor.localToWorld(v)), [monitor])
+  const screenPoints = useMemo(() => screenCorners.map(() => new T.Vector2()), [screenCorners])
   const { lightBarOn, deskLampOn, warmth, brightness } = vision.lighting
   const mood = roomLight[vision.daypart]
   const warmColor = useMemo(() => NEUTRAL_WARM.clone().lerp(AMBER_WARM, warmth), [warmth])
@@ -93,16 +103,17 @@ function SceneContent({
   const lastMetricEmitRef = useRef(0)
   const frameAvgRef = useRef(16.6)
   const lastFrameAtRef = useRef(0)
+  const entranceStartedRef = useRef(false)
+  const entranceDoneRef = useRef(revealPhase === 'active')
 
   const isPortrait = size.width < size.height && size.width < 680
-  const zoom = isPortrait
-    ? Math.min(size.width * .84 / 8.28, size.height * .84 / 7.60)
-    : Math.min(size.width * (size.width < 650 ? .88 : .80) / 7.78, size.height * .90 / 7.33)
-  const closeZoom = Math.min(size.width * (isPortrait ? .88 : .84) / 1.83, size.height * .76 / 1.13)
+  const zoom = Math.min(size.width * (isPortrait ? .968 : .93) / 10.08, size.height * .95 / 9.60)
+  const closeZoom = Math.min(size.width * (isPortrait ? .92 : .84) / (1.71 * monitorScale),
+    size.height * .81 / (.98 * monitorScale))
 
   const syncMarkerPosition = () => {
     if (!markerRef.current) return
-    projected.set(monitorPosition[0] + .82, monitorPosition[1] + .30, monitorPosition[2] + .16).project(camera)
+    projected.set(...INTERACTIVE_REGISTRY.main_computer.anchor).project(camera)
     markerRef.current.style.setProperty('--anchor-x', ((projected.x + 1) * size.width / 2) + 'px')
     markerRef.current.style.setProperty('--anchor-y', ((1 - projected.y) * size.height / 2) + 'px')
   }
@@ -110,8 +121,7 @@ function SceneContent({
   const syncTooltipPosition = () => {
     const id = hoveredIdRef.current
     if (!tooltipRef.current || !id) return
-    const meta = INTERACTIVE_REGISTRY[id]
-    projected.set(...meta.anchor).project(camera)
+    projected.copy(hoverAnchor).project(camera)
     const x = T.MathUtils.clamp((projected.x + 1) * size.width / 2, 72, Math.max(72, size.width - 72))
     const y = T.MathUtils.clamp((1 - projected.y) * size.height / 2, 56, Math.max(56, size.height - 64))
     tooltipRef.current.style.setProperty('--tip-x', `${x}px`)
@@ -156,16 +166,20 @@ function SceneContent({
     updateWindow(vision.daypart)
     gl.toneMappingExposure = mood.exposure
     laptopDisplay.emissiveIntensity = mood.laptop
+    secondaryDisplay.emissiveIntensity = .3 + mood.monitor * .66
     invalidate()
-  }, [vision.daypart, mood, gl, laptopDisplay, updateWindow, invalidate])
+  }, [vision.daypart, mood, gl, laptopDisplay, secondaryDisplay, updateWindow, invalidate])
 
   useLayoutEffect(() => {
+    shelfWash.emissiveIntensity = mood.shelf * brightness
+    lantern.emissiveIntensity = mood.ceiling * brightness
+    cabinetLighting.emissiveIntensity = mood.ceiling * brightness
     lampBulb.emissive.copy(warmColor)
     lampBulb.emissiveIntensity = deskLampOn ? mood.lamp * brightness : .025
     lightBarStrip.emissive.copy(warmColor)
     lightBarStrip.emissiveIntensity = lightBarOn ? mood.bar * brightness : .025
     invalidate()
-  }, [mood, lightBarOn, deskLampOn, brightness, warmColor, lampBulb, lightBarStrip, invalidate])
+  }, [mood, lightBarOn, deskLampOn, brightness, warmColor, lampBulb, lightBarStrip, shelfWash, lantern, cabinetLighting, invalidate])
 
   // Gentle coffee steam drift while visible, unpaused, and tab visible
   useEffect(() => {
@@ -192,7 +206,7 @@ function SceneContent({
   }, [visible, paused, vision.decorativePaused, steamGroup, invalidate])
 
   useLayoutEffect(() => {
-    if (view === 'room' && controls.current) {
+    if (view === 'room' && controls.current && entranceDoneRef.current) {
       const ratio = lastPercent.current / 100
       camera.zoom = zoom * ratio
       camera.updateProjectionMatrix()
@@ -202,6 +216,56 @@ function SceneContent({
     invalidate()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoom, size.width, size.height, view, camera, invalidate])
+
+  // Cinematic room reveal entrance behind collapsing voxels -> smooth settle to homePosition.
+  useEffect(() => {
+    const orbit = controls.current
+    if (!orbit) return
+    if (revealPhase === 'behind-voxels' && !entranceStartedRef.current && !reducedMotion()) {
+      camera.position.copy(entrancePosition)
+      orbit.target.copy(roomCenter)
+      camera.zoom = zoom * 0.9
+      camera.lookAt(roomCenter)
+      camera.updateProjectionMatrix()
+      camera.updateMatrixWorld()
+      orbit.enabled = false
+      invalidate()
+      return
+    }
+    if (revealPhase === 'revealing' && !entranceStartedRef.current) {
+      entranceStartedRef.current = true
+      if (reducedMotion()) {
+        entranceDoneRef.current = true
+        camera.position.copy(homePosition)
+        orbit.target.copy(roomCenter)
+        camera.zoom = zoom
+        camera.lookAt(roomCenter)
+        camera.updateProjectionMatrix()
+        invalidate()
+        return
+      }
+      orbit.enabled = false
+      move.current = {
+        from: {
+          eye: camera.position.clone(),
+          target: orbit.target.clone(),
+          zoom: camera.zoom,
+        },
+        to: { eye: homePosition, target: roomCenter, zoom },
+        start: performance.now(),
+        duration: 780,
+      }
+      invalidate()
+      return
+    }
+    if (revealPhase === 'active') {
+      entranceDoneRef.current = true
+      if (!move.current && view === 'room' && !paused) {
+        orbit.enabled = true
+      }
+      invalidate()
+    }
+  }, [revealPhase, zoom, view, paused, camera, invalidate])
 
   useEffect(() => {
     const orbit = controls.current
@@ -224,7 +288,7 @@ function SceneContent({
       camera.updateProjectionMatrix()
       invalidate()
     } else {
-      orbit.enabled = true
+      orbit.enabled = revealPhase === 'active'
       saved.current = null
     }
 
@@ -269,9 +333,23 @@ function SceneContent({
       if (progress < 1) invalidate()
       else {
         move.current = null
+        entranceDoneRef.current = true
         if (animation.arrival) onArrive(animation.arrival)
-        else orbit.enabled = true
+        else if (revealPhase === 'active') orbit.enabled = true
       }
+    }
+
+    // Orthographic projection is affine. Map the live 644 × 344 DOM surface
+    // onto three bezel corners, keeping the OS in the app's own React root.
+    if (screenRef.current) {
+      for (let i = 0; i < screenCorners.length; i++) {
+        projected.copy(screenCorners[i]).project(camera)
+        screenPoints[i].set((projected.x + 1) * size.width / 2, (1 - projected.y) * size.height / 2)
+      }
+      const [origin, right, bottom] = screenPoints
+      const a = (right.x - origin.x) / 644, b = (right.y - origin.y) / 644
+      const c = (bottom.x - origin.x) / 344, d = (bottom.y - origin.y) / 344
+      screenRef.current.style.transform = `matrix(${a},${b},${c},${d},${origin.x},${origin.y})`
     }
 
     const glow = mood.monitor + (hover.current && view === 'room' ? .14 : 0)
@@ -310,7 +388,8 @@ function SceneContent({
     invalidate()
   }
 
-  function updateHoveredObject(id: InteractiveId | null) {
+  function updateHoveredObject(id: InteractiveId | null, point?: T.Vector3) {
+    if (id) hoverAnchor.copy(point ?? projected.set(...INTERACTIVE_REGISTRY[id].anchor))
     if (hoveredIdRef.current === id) return
     hoveredIdRef.current = id
     onHoverInteractive?.(id)
@@ -322,28 +401,28 @@ function SceneContent({
   return <>
     <hemisphereLight color={mood.sky} groundColor={mood.ground} intensity={mood.ambient * brightness} />
     <directionalLight ref={keyLightRef} position={mood.direction} color={sunlight} intensity={mood.sunPower * brightness} castShadow
-      shadow-mapSize-width={1024} shadow-camera-left={-5} shadow-camera-right={5}
-      shadow-mapSize-height={1024} shadow-camera-top={5} shadow-camera-bottom={-5}
+      shadow-mapSize-width={coarsePointer() ? 512 : 1024} shadow-camera-left={-5.6} shadow-camera-right={5.6}
+      shadow-mapSize-height={coarsePointer() ? 512 : 1024} shadow-camera-top={5.6} shadow-camera-bottom={-5.6}
       shadow-camera-near={.3} shadow-camera-far={20} shadow-bias={-.00035} shadow-normalBias={.017}
       shadow-intensity={mood.shadowStrength} shadow-radius={mood.shadowRadius} shadow-blurSamples={12}
       shadow-autoUpdate={false} />
     <directionalLight position={[4, 4, -4]} color={mood.fill} intensity={mood.fillPower * brightness} />
-    <pointLight position={[.4, 2.85, -1.55]} color={warmColor} intensity={mood.ceiling * brightness} distance={4.2} />
-    <pointLight position={[-1.65, 1.72, -1.48]} color={warmColor} intensity={deskLampOn ? mood.lamp * brightness : 0} distance={2.8} />
-    <pointLight position={[.19, 2.46, -1.10]} color={warmColor} intensity={lightBarOn ? mood.bar * brightness : 0} distance={2.6} />
+    <pointLight position={floorLampPosition} color={warmColor} intensity={mood.ceiling * 2.1 * brightness} distance={4.1} />
+    <pointLight position={[lampPosition[0] + .12, lampPosition[1] + .40, lampPosition[2]]} color={warmColor} intensity={deskLampOn ? mood.lamp * brightness : 0} distance={2.8} />
+    <pointLight position={barPosition} color={warmColor} intensity={lightBarOn ? mood.bar * brightness : 0} distance={2.6} />
 
     <primitive
       object={room}
-      onPointerMove={(event: { pointerType?: string; object: T.Object3D; stopPropagation: () => void }) => {
+      onPointerMove={(event: { pointerType?: string; object: T.Object3D; point: T.Vector3; stopPropagation: () => void }) => {
         if (event.pointerType === 'touch' || view !== 'room' || paused) return
         const id = findInteractiveId(event.object)
         if (id) event.stopPropagation()
-        updateHoveredObject(id)
+        updateHoveredObject(id, event.point)
       }}
       onPointerOut={() => {
         updateHoveredObject(null)
       }}
-      onClick={(event: { pointerType?: string; delta: number; object: T.Object3D; stopPropagation: () => void }) => {
+      onClick={(event: { pointerType?: string; delta: number; object: T.Object3D; point: T.Vector3; stopPropagation: () => void }) => {
         const maxDelta = event.pointerType === 'touch' || coarsePointer() ? 10 : 4
         if (event.delta > maxDelta || view !== 'room' || paused) return
         const id = findInteractiveId(event.object)
@@ -356,7 +435,7 @@ function SceneContent({
 
     <primitive
       object={monitor}
-      onPointerMove={(event: { pointerType?: string; object: T.Object3D; stopPropagation: () => void }) => {
+      onPointerMove={(event: { pointerType?: string; object: T.Object3D; point: T.Vector3; stopPropagation: () => void }) => {
         if (event.pointerType === 'touch' || view !== 'room' || paused) return
         event.stopPropagation()
         const id = findInteractiveId(event.object)
@@ -372,7 +451,7 @@ function SceneContent({
         setHover(false)
         if (hoveredIdRef.current === 'lighting_bar') updateHoveredObject(null)
       }}
-      onClick={(event: { pointerType?: string; delta: number; object: T.Object3D; stopPropagation: () => void }) => {
+      onClick={(event: { pointerType?: string; delta: number; object: T.Object3D; point: T.Vector3; stopPropagation: () => void }) => {
         const maxDelta = event.pointerType === 'touch' || coarsePointer() ? 10 : 4
         if (event.delta > maxDelta || view !== 'room' || paused) return
         event.stopPropagation()
@@ -385,23 +464,15 @@ function SceneContent({
         setHover(false)
         onFocusMonitor()
       }}
-    >
-      <Html
-        transform
-        distanceFactor={1}
-        position={[0, 0.035, 0.147]}
-        zIndexRange={[10, 0]}
-        style={{ pointerEvents: paused ? 'none' : 'auto' }}
-      >
-        <MonitorOS vision={vision} onHoverChange={setHover} />
-      </Html>
-    </primitive>
+    />
 
+    <AdaptiveDpr />
     <OrbitControls
+      regress
       ref={controls}
       makeDefault
       target={roomCenter}
-      enabled={view === 'room' && !paused}
+      enabled={view === 'room' && !paused && revealPhase === 'active'}
       enablePan={false}
       enableDamping
       dampingFactor={.11}
@@ -410,7 +481,7 @@ function SceneContent({
       touches={{ ONE: T.TOUCH.ROTATE, TWO: T.TOUCH.DOLLY_ROTATE }}
       minAzimuthAngle={.08}
       maxAzimuthAngle={1.43}
-      minPolarAngle={.64}
+      minPolarAngle={.88}
       maxPolarAngle={1.36}
       minZoom={zoom * .70}
       maxZoom={zoom * 1.85}
@@ -419,10 +490,11 @@ function SceneContent({
 }
 
 export default function RoomScene(props: SceneProps) {
+  const screenRef = useRef<HTMLDivElement>(null)
   const active = props.visible !== false && (!props.paused || props.vision.activeWorkspace === 'lighting_panel')
   const coarse = typeof window !== 'undefined' && coarsePointer()
 
-  return (
+  return (<>
     <Canvas
       orthographic
       frameloop={active ? 'demand' : 'never'}
@@ -437,7 +509,10 @@ export default function RoomScene(props: SceneProps) {
       }}
       aria-label="softlab interactive 3D vision room"
     >
-      <SceneContent {...props} />
+      <SceneContent {...props} screenRef={screenRef} />
     </Canvas>
-  )
+    <div className="monitor-surface" ref={screenRef} inert={props.paused || props.visible === false}>
+      <MonitorOS vision={props.vision} onHoverChange={props.onMonitorHover} />
+    </div>
+  </>)
 }

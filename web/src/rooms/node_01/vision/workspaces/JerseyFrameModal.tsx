@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { brunoJerseyPoster } from '../../../../scene/artwork'
+import { brunoJerseyPoster } from '../../../../scene/archive/personalArtwork'
 import { useVision } from '../VisionContext'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
@@ -21,7 +21,7 @@ export default function JerseyFrameModal() {
     <WorkspaceDialog
       slug="wall / bruno_8_jersey"
       title={vi ? 'Áo Đấu Manchester United — Bruno #8' : 'Manchester United — Bruno #8 Framed Kit'}
-      subtitle={vi ? 'Khung trưng bày áo số 8 B. Fernandes treo phía sau màn hình chính' : 'Shadowbox match kit display mounted on the studio wall behind the monitor'}
+      subtitle={vi ? 'Khung áo số 8 B. Fernandes trong kho lưu trữ Softlab' : 'Framed match kit from the Softlab archive'}
     >
       <div className="ws-split" style={{ gridTemplateColumns: 'minmax(0, 1fr) 240px' }}>
         <div className="ws-card" style={{ alignItems: 'center', justifyContent: 'center', minHeight: 300 }}>

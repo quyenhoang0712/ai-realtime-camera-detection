@@ -42,7 +42,7 @@ const skies: Record<Daypart, Sky> = {
 }
 
 // Paint the same valley at each hour. Coordinates are in a 600 × 400 view.
-function paintView(ctx: CanvasRenderingContext2D, part: Daypart) {
+export function paintView(ctx: CanvasRenderingContext2D, part: Daypart) {
   const sky = skies[part]
   const w = 600, h = 400
   const gradient = ctx.createLinearGradient(0, 0, 0, h * .78)

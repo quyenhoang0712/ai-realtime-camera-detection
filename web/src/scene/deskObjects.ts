@@ -1,0 +1,155 @@
+import * as T from 'three'
+import { createClockTexture, laptopScreen } from './artwork'
+import { Model, picture, type V3 } from './geometry'
+import type { InteractiveId } from '../rooms/node_01/vision/interactions'
+
+const halfPi = Math.PI / 2
+
+function tagInteractive(group: T.Group, id: InteractiveId) {
+  group.userData.interactiveId = id
+  return group
+}
+
+export function buildLaptopSetup(at: V3, yaw: number) {
+  const m = new Model()
+  m.box([0, .011, 0], [.62, .022, .43], '#cbc3b8', .01, [0, 0, 0], 'metal')
+  m.box([0, .023, -.04], [.52, .005, .20], '#383029', .002)
+  m.box([0, .023, .125], [.20, .004, .12], '#b6aea3', .002, [0, 0, 0], 'metal')
+  m.box([0, .025, -.208], [.44, .014, .016], '#4c433b', .004, [0, 0, 0], 'metal')
+
+  const lid = new Model()
+  lid.box([0, .205, 0], [.62, .41, .014], '#d2cabf', .008, [0, 0, 0], 'metal')
+  lid.box([0, .205, .005], [.59, .38, .007], '#221c18', .004)
+  const pixels = laptopScreen()
+  const screenMat = new T.MeshStandardMaterial({
+    map: pixels,
+    emissiveMap: pixels,
+    emissive: '#fff5e3',
+    emissiveIntensity: .18,
+    roughness: .58,
+  })
+  picture(lid.group, [.55, .34], [0, .205, .010], [0, 0, 0], screenMat)
+  const lidGroup = lid.finish()
+  lidGroup.position.set(0, .024, -.212)
+  lidGroup.rotation.x = -.24
+
+  const laptop = m.finish()
+  laptop.add(lidGroup)
+  laptop.position.set(...at)
+  laptop.rotation.y = yaw
+  return { laptop: tagInteractive(laptop, 'macbook'), laptopDisplay: screenMat }
+}
+
+export function buildDeskLamp(at: V3, yaw: number) {
+  const m = new Model()
+  // Matte espresso base + warm brass/walnut articulated arm + cream shade
+  m.cylinder([0, .016, 0], .135, .145, .032, '#3b3029', 'metal')
+  m.cylinder([.05, .036, .03], .012, .012, .014, '#a68a64', 'metal')
+  m.rod([-.03, .03, -.02], [-.06, .34, -.04], .015, '#594438', 'metal')
+  m.ball([-.06, .34, -.04], [.022, .022, .022], '#a68a64', [0, 0, 0], 'metal')
+  m.rod([-.06, .34, -.04], [.08, .50, .06], .013, '#594438', 'metal')
+  m.cylinder([.11, .45, .09], .055, .135, .16, '#ede2cf', 'clay', [.28, 0, -.26])
+
+  const lampGroup = m.finish()
+  const bulbMat = new T.MeshStandardMaterial({
+    color: '#fff2d6',
+    emissive: '#ffcf86',
+    emissiveIntensity: 1.4,
+    roughness: 0.4,
+  })
+  const bulb = new T.Mesh(new T.SphereGeometry(0.036, 14, 10), bulbMat)
+  bulb.position.set(0.10, 0.41, 0.08)
+  lampGroup.add(bulb)
+
+  lampGroup.position.set(...at)
+  lampGroup.rotation.y = yaw
+  return { lampGroup: tagInteractive(lampGroup, 'lighting_lamp'), bulbMat }
+}
+
+export function buildSpeakers(placements: readonly { pos: V3; rotY: number; volumeKnob: boolean }[]) {
+  const container = new T.Group()
+  for (const p of placements) {
+    const m = new Model()
+    m.box([0, .014, 0], [.165, .022, .185], '#3b3029', .006, [0, 0, 0], 'soft')
+    m.box([0, .155, 0], [.185, .265, .195], '#6b503f', .016, [-.06, 0, 0], 'clay')
+    m.box([0, .155, .088], [.162, .242, .022], '#2b231e', .008, [-.06, 0, 0], 'clay')
+    // Woofer & dome tweeter
+    m.cylinder([0, .105, .096], .056, .056, .016, '#d8c3a5', 'soft', [halfPi - .06, 0, 0])
+    m.ball([0, .105, .102], [.024, .024, .014], '#4f3f34', [-.06, 0, 0], 'clay')
+    m.cylinder([0, .215, .102], .028, .028, .012, '#a68a64', 'metal', [halfPi - .06, 0, 0])
+    if (p.volumeKnob) {
+      m.cylinder([.065, .048, .102], .014, .014, .016, '#d8c3a5', 'metal', [halfPi - .06, 0, 0])
+    }
+    const g = m.finish()
+    g.position.set(...p.pos)
+    g.rotation.y = p.rotY
+    container.add(g)
+  }
+  return tagInteractive(container, 'speakers')
+}
+
+export function buildRetroClock(at: V3, yaw: number) {
+  const m = new Model()
+  m.box([0, .012, 0], [.28, .022, .10], '#3b3029', .006)
+  m.box([0, .095, 0], [.31, .148, .115], '#594438', .022, [-.12, 0, 0], 'clay')
+  m.box([0, .096, .054], [.28, .118, .014], '#221c18', .008, [-.12, 0, 0], 'clay')
+  const clockFace = createClockTexture()
+  const faceMat = new T.MeshStandardMaterial({
+    map: clockFace.texture,
+    emissive: '#352b20',
+    emissiveIntensity: 0.22,
+    roughness: 0.56,
+  })
+  picture(m.group, [.26, .105], [0, .098, .063], [-.12, 0, 0], faceMat)
+  const clockGroup = m.finish()
+  clockGroup.position.set(...at)
+  clockGroup.rotation.y = yaw
+  return { clockGroup: tagInteractive(clockGroup, 'clock'), clockFace }
+}
+
+export function buildCoffeeMug(at: V3, yaw: number) {
+  const m = new Model()
+  // Warm sand-cork coaster + ceramic mug + dark espresso coffee
+  m.cylinder([0, .007, 0], .092, .092, .014, '#c7af8e', 'soft')
+  m.cylinder([0, .068, 0], .064, .058, .112, '#efe6d5', 'clay')
+  m.cylinder([0, .122, 0], .055, .055, .008, '#3b261c', 'metal')
+  // Mug handle on right side
+  m.box([.074, .068, 0], [.038, .066, .018], '#efe6d5', .008)
+
+  const cupGroup = m.finish()
+
+  // Subtle translucent steam wisps (animated/paused via decorativePaused)
+  const steamGroup = new T.Group()
+  const steamMat = new T.MeshBasicMaterial({
+    color: '#f5f0e6',
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+    side: T.DoubleSide,
+  })
+  for (let i = 0; i < 3; i++) {
+    const plane = new T.Mesh(new T.PlaneGeometry(0.032, 0.085), steamMat)
+    plane.position.set((i - 1) * 0.022, 0.175 + i * 0.025, (i % 2 === 0 ? 1 : -1) * 0.012)
+    plane.rotation.y = i * 0.65
+    steamGroup.add(plane)
+  }
+  cupGroup.add(steamGroup)
+  cupGroup.position.set(...at)
+  cupGroup.rotation.y = yaw
+  return { cupGroup: tagInteractive(cupGroup, 'coffee'), steamGroup }
+}
+
+export function buildNotebookAndPen(at: V3, yaw: number) {
+  const m = new Model()
+  m.box([0, .012, 0], [.34, .022, .44], '#ebe1ce', .008, [0, 0, 0], 'soft')
+  m.box([-.152, .013, 0], [.038, .024, .442], '#594438', .006)
+  m.box([.08, .024, -.04], [.016, .006, .34], '#a68a64', .002)
+  // Minimal pen resting diagonally on cover
+  m.cylinder([.04, .028, .03], .009, .009, .24, '#3b3029', 'metal', [halfPi, 0, -.32])
+  m.cylinder([.078, .028, .135], .004, .009, .03, '#c7b296', 'metal', [halfPi, 0, -.32])
+  const nb = m.finish()
+  nb.position.set(...at)
+  nb.rotation.y = yaw
+  return tagInteractive(nb, 'notebook')
+}
+

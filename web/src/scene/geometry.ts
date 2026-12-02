@@ -82,16 +82,19 @@ export function picture(group: T.Group, size: [number, number], at: V3, rotation
 }
 
 export function disposeModel(group: T.Group) {
+  const geometries = new Set<T.BufferGeometry>()
   const materials = new Set<T.Material>()
   const textures = new Set<T.Texture>()
   group.traverse(object => {
     if (!(object instanceof T.Mesh)) return
-    object.geometry.dispose()
+    geometries.add(object.geometry)
+    if (object instanceof T.InstancedMesh) object.dispose()
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
       materials.add(material)
       for (const value of Object.values(material)) if (value instanceof T.Texture) textures.add(value)
     }
   })
+  geometries.forEach(g => g.dispose())
   materials.forEach(m => m.dispose())
   textures.forEach(t => t.dispose())
 }

@@ -3,7 +3,7 @@ import { useVision } from '../VisionContext'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
 export default function HiddenArchiveModal() {
-  const { lang } = useVision()
+  const { lang, openWorkspace } = useVision()
   const vi = lang === 'vi'
   const [step, setStep] = useState(0)
 
@@ -46,6 +46,14 @@ export default function HiddenArchiveModal() {
           </>
         )}
       </div>
+      {step >= 3 && <div className="ws-chip-row">
+        <button className="button" onClick={() => openWorkspace('porsche_gallery')}>
+          {vi ? 'Kho ảnh 911' : '911 print archive'}
+        </button>
+        <button className="button" onClick={() => openWorkspace('jersey_display')}>
+          {vi ? 'Kho áo đấu' : 'Kit archive'}
+        </button>
+      </div>}
     </WorkspaceDialog>
   )
 }

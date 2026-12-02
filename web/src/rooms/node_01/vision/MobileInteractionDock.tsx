@@ -8,12 +8,10 @@ import {
   Coffee,
   FileText,
   Focus,
-  Image,
   Lamp,
   Laptop,
   Lock,
   Monitor,
-  Shirt,
   Speaker,
   Sun,
 } from 'lucide-react'
@@ -39,12 +37,8 @@ function DockIcon({ name }: { name: InteractiveIconName }) {
       return <BookOpen {...props} />
     case 'lock':
       return <Lock {...props} />
-    case 'gallery':
-      return <Image {...props} />
     case 'car':
       return <Car {...props} />
-    case 'jersey':
-      return <Shirt {...props} />
     case 'speaker':
       return <Speaker {...props} />
     case 'clock':
@@ -145,7 +139,6 @@ export function MobileInteractionDock({
           ref={trackRef}
           className={`dock-track ${canLeft ? 'fade-left' : ''} ${canRight ? 'fade-right' : ''}`}
           onScroll={syncScrollIndicators}
-          role="list"
         >
           {items.map(item => {
             const active =
@@ -162,7 +155,6 @@ export function MobileInteractionDock({
               <button
                 key={item.key}
                 type="button"
-                role="listitem"
                 className={`dock-card ${item.kind === 'studio' ? 'is-primary' : ''} ${active ? 'is-active' : ''}`}
                 aria-pressed={active}
                 disabled={disabled}

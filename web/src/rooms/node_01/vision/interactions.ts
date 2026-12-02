@@ -5,9 +5,7 @@ export type InteractiveId =
   | 'macbook'
   | 'bookshelf'
   | 'hidden_archive'
-  | 'porsche_gallery'
-  | 'porsche_model'
-  | 'bruno_jersey'
+  | 'compute_node'
   | 'speakers'
   | 'clock'
   | 'lighting_lamp'
@@ -35,9 +33,7 @@ export type InteractiveIconName =
   | 'terminal'
   | 'book'
   | 'lock'
-  | 'gallery'
   | 'car'
-  | 'jersey'
   | 'speaker'
   | 'clock'
   | 'lamp'
@@ -60,7 +56,7 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
     id: 'main_computer',
     workspace: 'vision_workspace',
     icon: 'monitor',
-    anchor: [0.19, 2.58, -1.30],
+    anchor: [-.41, 1.80, -2.14],
     name: { en: 'Main Monitor', vi: 'Màn hình chính' },
     description: {
       en: 'Vision Workspace & Webcam Studio',
@@ -72,7 +68,7 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
     id: 'macbook',
     workspace: 'dev_terminal',
     icon: 'terminal',
-    anchor: [1.74, 1.66, -0.94],
+    anchor: [-3.11, 1.45, -.66],
     name: { en: 'MacBook Pro', vi: 'MacBook Pro' },
     description: {
       en: 'Auxiliary developer terminal',
@@ -84,7 +80,7 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
     id: 'bookshelf',
     workspace: 'cv_library',
     icon: 'book',
-    anchor: [-2.30, 2.86, -1.36],
+    anchor: [-3.14, 2.62, 1.67],
     name: { en: 'Vision Library', vi: 'Thư viện Thị giác' },
     description: {
       en: 'Computer Vision & ML reference shelf',
@@ -96,7 +92,7 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
     id: 'hidden_archive',
     workspace: 'hidden_archive',
     icon: 'lock',
-    anchor: [-2.26, 2.86, -1.10],
+    anchor: [-3.12, 2.10, 2.75],
     name: { en: 'Unlisted Volume', vi: 'Cuốn sách ẩn' },
     description: {
       en: 'Hidden archive & developer notes',
@@ -104,47 +100,20 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
     },
     tooltip: { en: '> read volume [?]', vi: '> mở tập ẩn [?]' },
   },
-  porsche_gallery: {
-    id: 'porsche_gallery',
-    workspace: 'porsche_gallery',
-    icon: 'gallery',
-    anchor: [2.00, 2.86, -2.14],
-    name: { en: 'Porsche Frames', vi: 'Khung Porsche' },
-    description: {
-      en: 'Vintage neutral automotive prints',
-      vi: 'Bộ ảnh Porsche 911 tông cổ điển',
-    },
-    tooltip: { en: '> view gallery', vi: '> xem bộ ảnh' },
-  },
-  porsche_model: {
-    id: 'porsche_model',
+  compute_node: {
+    id: 'compute_node',
     workspace: 'vehicle_vision',
     icon: 'car',
-    anchor: [2.04, 1.94, -2.05],
-    name: { en: '911 GT3 RS', vi: 'Mô hình 911' },
-    description: {
-      en: '3D vehicle perception inspector',
-      vi: 'Trình quan sát nhận diện xe 3D',
-    },
-    tooltip: { en: '> inspect vehicle', vi: '> soi mô hình xe' },
-  },
-  bruno_jersey: {
-    id: 'bruno_jersey',
-    workspace: 'jersey_display',
-    icon: 'jersey',
-    anchor: [0.19, 3.22, -2.14],
-    name: { en: 'MU #8 · Bruno', vi: 'Áo MU #8' },
-    description: {
-      en: 'Framed Manchester United home kit',
-      vi: 'Khung áo đấu Manchester United số 8',
-    },
-    tooltip: { en: '> inspect jersey', vi: '> xem khung áo MU' },
+    anchor: [.235, 1.16, -1.99],
+    name: { en: 'Vehicle Vision', vi: 'Thị giác xe' },
+    description: { en: '3D perception study on the Mac mini', vi: 'Khảo sát nhận diện 3D trên Mac mini' },
+    tooltip: { en: '> inspect model', vi: '> khảo sát mô hình' },
   },
   speakers: {
     id: 'speakers',
     workspace: 'music_player',
     icon: 'speaker',
-    anchor: [-0.86, 1.62, -1.44],
+    anchor: [-.002, 1.31, -2.47],
     name: { en: 'Speakers', vi: 'Loa bàn' },
     description: {
       en: 'Ambient & local audio player',
@@ -156,7 +125,7 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
     id: 'clock',
     workspace: 'clock_panel',
     icon: 'clock',
-    anchor: [-0.54, 1.46, -1.16],
+    anchor: [-.026, 1.17, -1.719],
     name: { en: 'Flip Clock', vi: 'Đồng hồ bàn' },
     description: {
       en: 'Live local time & timezone',
@@ -168,7 +137,7 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
     id: 'lighting_lamp',
     workspace: 'lighting_panel',
     icon: 'lamp',
-    anchor: [-1.78, 1.88, -1.62],
+    anchor: [-3.17, 1.54, .27],
     name: { en: 'Desk Lamp', vi: 'Đèn bàn' },
     description: {
       en: 'Desk lights and time of day',
@@ -180,7 +149,7 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
     id: 'lighting_bar',
     workspace: 'lighting_panel',
     icon: 'lightbar',
-    anchor: [0.19, 2.68, -1.28],
+    anchor: [-1.02, 2.08, -2.13],
     name: { en: 'Light Bar', vi: 'Đèn thanh' },
     description: {
       en: 'Warm overhead task lighting',
@@ -192,7 +161,7 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
     id: 'notebook',
     workspace: 'changelog',
     icon: 'notebook',
-    anchor: [-1.18, 1.34, -0.58],
+    anchor: [-2.866, 1.055, .27],
     name: { en: 'Notebook', vi: 'Sổ tay' },
     description: {
       en: 'Project changelog & roadmap',
@@ -204,7 +173,7 @@ export const INTERACTIVE_REGISTRY: Record<InteractiveId, InteractiveMeta> = {
     id: 'coffee',
     workspace: 'coffee_break',
     icon: 'coffee',
-    anchor: [-0.80, 1.48, -0.64],
+    anchor: [1.026, .77, .383],
     name: { en: 'Coffee', vi: 'Cà phê' },
     description: {
       en: 'Take a pause & calm ambient motion',
@@ -242,9 +211,7 @@ export type DockItem =
 const DOCK_OBJECT_ORDER: readonly InteractiveId[] = [
   'macbook',
   'bookshelf',
-  'porsche_gallery',
-  'porsche_model',
-  'bruno_jersey',
+  'compute_node',
   'speakers',
   'clock',
   'lighting_lamp',
