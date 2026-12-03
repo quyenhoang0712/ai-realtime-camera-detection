@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowLeft, BookOpen, Check, Copy, Focus, Maximize, Maximize2, Minimize, Minimize2, Minus, Plus, RotateCcw } from 'lucide-react'
+import { SYSTEM_CONFIG } from '../../../config/system'
 import { LightingSelect } from './LightingSelect'
 import { useI18n } from '../../../i18n'
 import type { ReconstructionProgressState, RoomCommand, View } from '../../../scene/RoomScene'
@@ -369,7 +370,7 @@ function VisionRoomShell({
           </button>
         </div>
 
-        <span className="credit-mark room-credit">crafted by casablanca.</span>
+        <span className="credit-mark room-credit">{SYSTEM_CONFIG.creditText}</span>
 
         <div className="tools" role="group" aria-label={lang === 'vi' ? 'Điều khiển góc nhìn 3D' : '3D Camera controls'}>
           <div className="zoom-control" role="group" aria-label="Camera zoom">

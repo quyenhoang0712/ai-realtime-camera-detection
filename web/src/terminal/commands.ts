@@ -1,5 +1,6 @@
+import { getSessionIdentity, SYSTEM_CONFIG } from '../config/system'
 import { getDictionary, type Lang } from '../i18n'
-import { isRoomAvailable, ROOM_REGISTRY, resolveRoomTarget, type RoomId } from '../rooms/registry'
+import { formatNodesSummary, isRoomAvailable, ROOM_REGISTRY, resolveRoomTarget, type RoomId } from '../rooms/registry'
 
 export type TerminalTone = 'default' | 'muted' | 'sage' | 'sand' | 'amber' | 'error'
 
@@ -96,10 +97,12 @@ export function autocompleteCommand(raw: string): string {
     return raw
   }
 
+  const exactMatch = TOP_LEVEL_COMMANDS.find(cmd => cmd === trimmed)
+  if (exactMatch === 'enter') return 'enter workspace'
+  if (exactMatch) return exactMatch
+
   const match = TOP_LEVEL_COMMANDS.find(cmd => cmd.startsWith(trimmed))
-  if (!match) return raw
-  if (match === 'enter' && trimmed === 'enter') return 'enter vision'
-  return match
+  return match ?? raw
 }
 
 export function getInlineSuggestion(raw: string): string {
@@ -235,6 +238,7 @@ export function runTerminalCommand(
     }
 
     case 'back':
+    case 'exit':
       if (selectingRoom) return { kind: 'back' }
       return {
         kind: 'output',
@@ -290,14 +294,14 @@ export function runTerminalCommand(
       return {
         kind: 'output',
         lines: [
-          { text: '  >_  softlab-os v2.0', tone: 'sand' },
+          { text: `  >_  ${SYSTEM_CONFIG.osName} v${SYSTEM_CONFIG.version}`, tone: 'sand' },
           { text: '  ─────────────────────────────', tone: 'muted' },
-          { text: '  user     guest@softlab', tone: 'default' },
-          { text: '  env      personal computing environment', tone: 'default' },
-          { text: '  kernel   three.js · react · mediapipe', tone: 'default' },
-          { text: '  nodes    01/workspace [online] · 02/personal [offline]', tone: 'sage' },
+          { text: `  user     ${getSessionIdentity()}`, tone: 'default' },
+          { text: `  env      ${SYSTEM_CONFIG.environmentName}`, tone: 'default' },
+          { text: `  kernel   ${SYSTEM_CONFIG.kernelStack.join(' · ')}`, tone: 'default' },
+          { text: `  nodes    ${formatNodesSummary(ROOM_REGISTRY)}`, tone: 'sage' },
           { text: `  locale   ${lang === 'vi' ? 'vi (Tiếng Việt)' : 'en (English)'}`, tone: 'default' },
-          { text: '  author   casablanca', tone: 'amber' },
+          { text: `  author   ${SYSTEM_CONFIG.author}`, tone: 'amber' },
         ],
       }
 
@@ -307,7 +311,7 @@ export function runTerminalCommand(
     case 'whoami':
       return {
         kind: 'output',
-        lines: [{ text: 'guest@softlab' }],
+        lines: [{ text: getSessionIdentity() }],
       }
 
     case 'date':
@@ -321,13 +325,6 @@ export function runTerminalCommand(
             }),
           },
         ],
-      }
-
-    case 'exit':
-      if (selectingRoom) return { kind: 'back' }
-      return {
-        kind: 'output',
-        lines: [{ text: dict.terminal.alreadyRoot, tone: 'muted' }],
       }
 
     case 'secret':

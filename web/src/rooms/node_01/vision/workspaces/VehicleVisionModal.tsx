@@ -25,6 +25,7 @@ function VehicleScene({ show2D, show3D, wireframe, axes, overlayRef, onOrientati
   const lastEmitRef = useRef(0)
 
   useEffect(() => {
+    car.updateWorldMatrix(true, true)
     bounds.setFromObject(car)
     boxHelper.box.copy(bounds)
     return () => {
@@ -69,6 +70,7 @@ function VehicleScene({ show2D, show3D, wireframe, axes, overlayRef, onOrientati
     ctx.clearRect(0, 0, size.width, size.height)
     if (!show2D) return
 
+    car.updateWorldMatrix(true, true)
     bounds.setFromObject(car)
     const corners = [
       new T.Vector3(bounds.min.x, bounds.min.y, bounds.min.z),
@@ -91,25 +93,33 @@ function VehicleScene({ show2D, show3D, wireframe, axes, overlayRef, onOrientati
       maxY = Math.max(maxY, sy)
     }
 
+    const label = 'vehicle_911_gt3rs · illustrative'
+    ctx.font = '500 11px ui-monospace, SFMono-Regular, Menlo, monospace'
+    const textW = ctx.measureText(label).width
+    const pillW = Math.ceil(textW + 14)
+    const pillH = 20
+    const pillX = Math.max(6, Math.min(size.width - pillW - 6, minX))
+    const pillY = Math.max(6, Math.min(size.height - pillH - 6, minY - pillH - 4))
+
     ctx.strokeStyle = '#87947D'
     ctx.lineWidth = 1.6
     ctx.strokeRect(minX, minY, maxX - minX, maxY - minY)
     ctx.fillStyle = '#87947D'
-    ctx.fillRect(minX, Math.max(4, minY - 20), 178, 18)
+    ctx.fillRect(pillX, pillY, pillW, pillH)
     ctx.fillStyle = '#181411'
-    ctx.font = '11px monospace'
-    ctx.fillText('vehicle_911_gt3rs · illustrative', minX + 5, Math.max(16, minY - 7))
+    ctx.textBaseline = 'middle'
+    ctx.fillText(label, pillX + 7, pillY + pillH * 0.5 + 0.5)
   })
 
   return (
     <>
-      <hemisphereLight color="#fff6e6" groundColor="#594438" intensity={1.7} />
-      <directionalLight position={[3, 4, 4]} color="#ffebc9" intensity={2.2} />
-      <directionalLight position={[-3, 2, -2]} color="#d8c3a5" intensity={0.9} />
+      <hemisphereLight color="#fff6e6" groundColor="#594438" intensity={1.75} />
+      <directionalLight position={[3, 4, 4]} color="#ffebc9" intensity={2.15} />
+      <directionalLight position={[-3, 2, -2]} color="#d8c3a5" intensity={0.95} />
       <primitive object={car} />
       {show3D && <primitive object={boxHelper} />}
       {axes && <primitive object={axesHelper} position={[0, 0.02, 0]} />}
-      <OrbitControls enablePan={false} target={[0, 0.16, 0]} minDistance={1.1} maxDistance={3.2} />
+      <OrbitControls enablePan={false} target={[0, 0.2, 0]} minDistance={1.05} maxDistance={3.2} />
     </>
   )
 }
@@ -147,7 +157,7 @@ export default function VehicleVisionModal() {
       </div>
 
       <div className="ws-viewport-box">
-        <Canvas camera={{ position: [1.35, 0.72, 1.52], fov: 36 }} gl={{ antialias: true, alpha: true }}>
+        <Canvas camera={{ position: [1.32, 0.66, 1.48], fov: 35 }} gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}>
           <VehicleScene
             show2D={show2D}
             show3D={show3D}

@@ -17,12 +17,11 @@ import { HandCounts, type Hand } from '../../../camera/vision/hands'
 import { defaults, type Settings } from '../../../camera/vision/gestures'
 import { startTracking } from '../../../camera/vision/session'
 import atlasUrl from '../../../camera/vision/particles.png'
-import { createCanvasSlots, resolveCanvasTarget, setCanvasSlot, type CanvasRole } from './canvasRouter'
+import { createCanvasSlots, resolveCanvasTarget, setCanvasSlot } from './canvasRouter'
 import type { WorkspaceId } from './interactions'
 import { localDaypart, type Daypart, type LightingMode } from '../../../scene/lighting'
 
 export type MonitorTab = 'camera' | 'pipeline' | 'tracking' | 'system'
-export type CanvasMode = CanvasRole
 export type ModelStatus = 'idle' | 'loading' | 'ready' | 'error'
 export type WebGLStatus = 'webgl2' | 'webgl' | 'unavailable'
 
@@ -590,7 +589,7 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
     ]
   }, [webcam.state.status, webcam.facing, videoPlaying, settings, telemetry, expanded, t])
 
-  const value: VisionContextValue = {
+  const value = useMemo<VisionContextValue>(() => ({
     lang,
     t,
     webcam,
@@ -627,7 +626,38 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
     setSceneMetrics,
     videoResolution,
     captureSharedFrame,
-  }
+  }), [
+    lang,
+    t,
+    webcam,
+    settings,
+    toggleSetting,
+    activeTab,
+    expanded,
+    focused,
+    focusMonitor,
+    unfocusMonitor,
+    telemetry,
+    webglStatus,
+    playBlocked,
+    retryPlay,
+    retryTracking,
+    registerCompositeCanvas,
+    registerOverlayCanvas,
+    pipelineStages,
+    activeWorkspace,
+    openWorkspace,
+    closeWorkspace,
+    clock24h,
+    lighting,
+    daypart,
+    setLighting,
+    applyLightingPreset,
+    decorativePaused,
+    sceneMetrics,
+    videoResolution,
+    captureSharedFrame,
+  ])
 
   return (
     <VisionContext.Provider value={value}>

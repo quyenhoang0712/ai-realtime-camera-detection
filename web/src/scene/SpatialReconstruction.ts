@@ -77,6 +77,8 @@ export class SpatialReconstructionController {
   private readonly edgeMesh: T.LineSegments
   private readonly floorGrid: T.GridHelper
   private readonly group: T.Group
+  private readonly baseClayColor = new T.Color('#463C32')
+  private readonly targetClayColor = new T.Color('#7C6955')
   private disposed = false
   private restored = false
 
@@ -297,7 +299,7 @@ export class SpatialReconstructionController {
       this.clayOpaqueMat.opacity = 1
       this.clayGlassMat.opacity = 0.34
       // Warm clay tone slightly ahead of material swap for seamless blending
-      this.clayOpaqueMat.color.set('#463C32').lerp(new T.Color('#7C6955'), sweep)
+      this.clayOpaqueMat.color.copy(this.baseClayColor).lerp(this.targetClayColor, sweep)
 
       for (const snap of this.snapshots) {
         if (sweep >= snap.revealThreshold) {

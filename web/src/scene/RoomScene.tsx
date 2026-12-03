@@ -468,7 +468,7 @@ function SceneContent({
       }
     }
 
-    if (now - lastMetricEmitRef.current > 520) {
+    if (now - lastMetricEmitRef.current > 650 && (vision.expanded || vision.activeWorkspace === 'dev_terminal')) {
       lastMetricEmitRef.current = now
       const frameMs = Math.max(1, Math.round(frameAvgRef.current * 10) / 10)
       vision.setSceneMetrics({

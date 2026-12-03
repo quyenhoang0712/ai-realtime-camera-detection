@@ -9,6 +9,7 @@ export interface RoomNode {
   path: string
   shortPath: string
   displayLabel: string
+  implemented: boolean
   description: {
     en: string
     vi: string
@@ -21,6 +22,12 @@ export interface RoomNode {
   capabilities: readonly string[]
 }
 
+export interface RoomStatusOverride {
+  id: RoomId
+  status?: RoomStatus
+  description?: { en: string; vi: string }
+}
+
 export const ROOM_REGISTRY: readonly RoomNode[] = [
   {
     id: 'node_01',
@@ -30,6 +37,7 @@ export const ROOM_REGISTRY: readonly RoomNode[] = [
     path: 'node_01 / workspace',
     shortPath: '01 / workspace',
     displayLabel: '01 / workspace',
+    implemented: true,
     description: {
       en: 'Interactive 3D Workspace',
       vi: 'Không gian làm việc 3D',
@@ -56,6 +64,7 @@ export const ROOM_REGISTRY: readonly RoomNode[] = [
     path: 'node_02 / personal',
     shortPath: '02 / personal',
     displayLabel: '02 / personal',
+    implemented: false,
     description: {
       en: 'Personal Room (under development)',
       vi: 'Phòng Cá nhân (đang phát triển)',
@@ -69,7 +78,7 @@ export const ROOM_REGISTRY: readonly RoomNode[] = [
   },
 ] as const
 
-export const ACTIVE_ROOMS: readonly RoomNode[] = ROOM_REGISTRY.filter(room => room.status === 'active')
+export const ACTIVE_ROOMS: readonly RoomNode[] = ROOM_REGISTRY.filter(isRoomAvailable)
 
 export const DEFAULT_ROOM_ID: RoomId = 'node_01'
 
@@ -95,5 +104,29 @@ export function resolveRoomTarget(target: string): RoomNode | null {
 }
 
 export function isRoomAvailable(room: RoomNode): boolean {
-  return room.status === 'active'
+  return room.implemented && room.status === 'active'
+}
+
+export function formatNodesSummary(rooms: readonly RoomNode[] = ROOM_REGISTRY): string {
+  return rooms
+    .map(room => `${room.code}/${room.slug} [${isRoomAvailable(room) ? 'online' : 'offline'}]`)
+    .join(' · ')
+}
+
+/** Merges future server-provided room flags cleanly while keeping unimplemented rooms guarded. */
+export function applyRoomOverrides(
+  overrides: readonly RoomStatusOverride[],
+  base: readonly RoomNode[] = ROOM_REGISTRY,
+): RoomNode[] {
+  const byId = new Map(overrides.map(o => [o.id, o]))
+  return base.map(room => {
+    const patch = byId.get(room.id)
+    if (!patch) return room
+    const status = room.implemented && patch.status ? patch.status : room.status
+    return {
+      ...room,
+      status,
+      description: patch.description ?? room.description,
+    }
+  })
 }

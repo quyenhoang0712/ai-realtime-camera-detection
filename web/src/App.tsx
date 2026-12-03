@@ -1,5 +1,6 @@
+import { Suspense } from 'react'
 import { I18nProvider } from './i18n'
-import { VisionRoom } from './rooms/node_01/vision/VisionRoom'
+import { getRoomComponent } from './rooms/roomLoader'
 import { TransitionController } from './transition/TransitionController'
 
 function SoftlabShell() {
@@ -13,17 +14,22 @@ function SoftlabShell() {
         onSceneReady,
         onSceneError,
         onExitToTerminal,
-      }) => (
-        <VisionRoom
-          key={`${roomId}-${loadAttempt}`}
-          visible={revealStage !== 'hidden'}
-          revealStage={revealStage}
-          reconstructionRef={reconstructionRef}
-          onSceneReady={onSceneReady}
-          onSceneError={onSceneError}
-          onExitToTerminal={onExitToTerminal}
-        />
-      )}
+      }) => {
+        const RoomComponent = getRoomComponent(roomId)
+        if (!RoomComponent) return null
+        return (
+          <Suspense fallback={null} key={`${roomId}-${loadAttempt}`}>
+            <RoomComponent
+              visible={revealStage !== 'hidden'}
+              revealStage={revealStage}
+              reconstructionRef={reconstructionRef}
+              onSceneReady={onSceneReady}
+              onSceneError={onSceneError}
+              onExitToTerminal={onExitToTerminal}
+            />
+          </Suspense>
+        )
+      }}
     />
   )
 }

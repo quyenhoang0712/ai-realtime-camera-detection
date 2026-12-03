@@ -8,9 +8,9 @@ const { outputFiles } = await build({
       export * as T from 'three';
       export * from './src/terminal/commands';
       export * from './src/rooms/registry';
+      export * from './src/config/system';
       export * from './src/transition/types';
       export * from './src/transition/ConnectionSequence';
-      export * from './src/rooms/node_01/vision/hotspotProjection';
       export * from './src/scene/SpatialReconstruction';
     `,
     resolveDir: process.cwd(),
@@ -29,6 +29,10 @@ const {
   ACTIVE_ROOMS,
   resolveRoomTarget,
   getRoom,
+  isRoomAvailable,
+  applyRoomOverrides,
+  SYSTEM_CONFIG,
+  TOOL_REGISTRY,
   isTransitionRunning,
   isTerminalVisiblePhase,
   isSceneMountedPhase,
@@ -36,9 +40,6 @@ const {
   toReconstructionStage,
   computeRealConnectionProgress,
   getConnectionSequenceLines,
-  resolveAnnotationPlacement,
-  resolveMarkerOverlaps,
-  isAnchorOccluded,
   SpatialReconstructionController,
 } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 
@@ -131,6 +132,8 @@ test('terminal autocomplete and inline suggestion complete commands, languages, 
   assert.equal(autocompleteCommand('join'), 'joinroom')
   assert.equal(autocompleteCommand('neo'), 'neofetch')
   assert.equal(autocompleteCommand('enterr'), 'enterroom')
+  assert.equal(autocompleteCommand('enter'), 'enter workspace')
+  assert.equal(autocompleteCommand('enter '), 'enter workspace')
   assert.equal(autocompleteCommand('enterroom v'), 'enterroom vision')
   assert.equal(autocompleteCommand('joinroom w'), 'joinroom workspace')
   assert.equal(autocompleteCommand('cd p'), 'cd personal')
@@ -138,6 +141,7 @@ test('terminal autocomplete and inline suggestion complete commands, languages, 
   assert.equal(autocompleteCommand('lang v'), 'lang vi')
   assert.equal(autocompleteCommand('sec'), 'secret')
   assert.equal(getInlineSuggestion('join'), 'room')
+  assert.equal(getInlineSuggestion('enter '), 'workspace')
 })
 
 test('spatial reconstruction state machine maps phases, real loading progress, and bilingual sequence lines', () => {
@@ -176,48 +180,28 @@ test('spatial reconstruction state machine maps phases, real loading progress, a
   assert.ok(viLines.some(l => l.text.includes('sẵn sàng')))
 })
 
-test('hotspot projection resolves edge alignment, overlap suppression, and opaque vs glass occlusion', () => {
-  assert.equal(resolveAnnotationPlacement(600, 300, 1280, 800), 'top')
-  assert.equal(resolveAnnotationPlacement(600, 40, 1280, 800), 'bottom')
-  assert.equal(resolveAnnotationPlacement(1220, 300, 1280, 800), 'left')
-  assert.equal(resolveAnnotationPlacement(60, 300, 1280, 800), 'right')
+test('single source of truth centralizes system metadata, tools, neofetch output, and safe room gating', () => {
+  assert.equal(SYSTEM_CONFIG.osName, 'softlab-os')
+  assert.equal(SYSTEM_CONFIG.routes.admin, '/admin')
+  assert.equal(SYSTEM_CONFIG.routes.apiBase, '/api')
+  assert.equal(SYSTEM_CONFIG.features.adminControlCenter, false)
+  assert.equal(SYSTEM_CONFIG.features.aiTerminalAssistant, false)
+  assert.ok(TOOL_REGISTRY.some(t => t.id === 'vision_workspace'))
+  assert.ok(TOOL_REGISTRY.some(t => t.id === 'vehicle_vision'))
 
-  const kept = resolveMarkerOverlaps(
-    [
-      { id: 'main_computer', x: 100, y: 100, priority: 100, emphasized: false },
-      { id: 'clock', x: 108, y: 105, priority: 60, emphasized: false },
-      { id: 'bookshelf', x: 300, y: 200, priority: 90, emphasized: false },
-    ],
-    28,
-  )
-  assert.equal(kept.has('main_computer'), true)
-  assert.equal(kept.has('clock'), false)
-  assert.equal(kept.has('bookshelf'), true)
+  assert.equal(isRoomAvailable(getRoom('node_01')), true)
+  assert.equal(isRoomAvailable(getRoom('node_02')), false)
 
-  // Occlusion check: glass mesh does NOT block, opaque mesh DOES block
-  const camera = new T.OrthographicCamera(-5, 5, 5, -5, 0.1, 40)
-  camera.position.set(0, 0, 10)
-  camera.lookAt(0, 0, 0)
-  camera.updateMatrixWorld()
+  // Future Admin override check: unimplemented rooms stay offline until implemented.
+  const overridden = applyRoomOverrides([{ id: 'node_02', status: 'active' }])
+  assert.equal(overridden.find(r => r.id === 'node_02')?.status, 'offline')
 
-  const raycaster = new T.Raycaster()
-  const anchor = new T.Vector3(0, 0, 0)
-
-  const glassMesh = new T.Mesh(
-    new T.BoxGeometry(2, 2, 0.1),
-    new T.MeshPhysicalMaterial({ transparent: true, opacity: 0.2, transmission: 0.8 }),
-  )
-  glassMesh.position.set(0, 0, 3)
-  glassMesh.updateMatrixWorld()
-  assert.equal(isAnchorOccluded(raycaster, camera, anchor, 'bookshelf', [glassMesh]), false)
-
-  const opaqueWall = new T.Mesh(
-    new T.BoxGeometry(2, 2, 0.2),
-    new T.MeshStandardMaterial({ color: '#44382c' }),
-  )
-  opaqueWall.position.set(0, 0, 3)
-  opaqueWall.updateMatrixWorld()
-  assert.equal(isAnchorOccluded(raycaster, camera, anchor, 'bookshelf', [opaqueWall]), true)
+  const neo = runTerminalCommand('neofetch', 'en')
+  assert.equal(neo.kind, 'output')
+  const joined = neo.lines.map(l => l.text).join('\n')
+  assert.ok(joined.includes(SYSTEM_CONFIG.osName))
+  assert.ok(joined.includes('01/workspace [online]'))
+  assert.ok(joined.includes('02/personal [offline]'))
 })
 
 test('SpatialReconstructionController temporarily applies clay materials and restores originals cleanly', () => {

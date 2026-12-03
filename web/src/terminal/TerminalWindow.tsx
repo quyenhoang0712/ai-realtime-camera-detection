@@ -8,8 +8,9 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { CornerDownLeft, ArrowLeft, ArrowRight, Volume2, VolumeX } from 'lucide-react'
+import { getSessionIdentity, SYSTEM_CONFIG } from '../config/system'
 import { useI18n } from '../i18n'
-import { isRoomAvailable, ROOM_REGISTRY, type RoomId } from '../rooms/registry'
+import { ACTIVE_ROOMS, isRoomAvailable, resolveRoomTarget, ROOM_REGISTRY, type RoomId } from '../rooms/registry'
 import {
   autocompleteCommand,
   getInlineSuggestion,
@@ -178,9 +179,12 @@ export function TerminalWindow({
         onCloseSelector()
         return
       }
-      if (e.key === '1' && document.activeElement !== inputRef.current) {
-        e.preventDefault()
-        onSelectRoom('node_01')
+      if (/^[1-9]$/.test(e.key) && document.activeElement !== inputRef.current) {
+        const room = resolveRoomTarget(e.key)
+        if (room && isRoomAvailable(room)) {
+          e.preventDefault()
+          onSelectRoom(room.id)
+        }
       }
     }
     window.addEventListener('keydown', onKey)
@@ -198,8 +202,9 @@ export function TerminalWindow({
     (rawValue: string) => {
       if (isLocked) return
       const trimmed = rawValue.trim()
+      const sessionId = getSessionIdentity()
       const promptEcho: Omit<TerminalLine, 'id'> = {
-        text: `guest@softlab:~$ ${rawValue}`,
+        text: `${sessionId}:~$ ${rawValue}`,
         tone: 'muted',
       }
       const nextHistory = trimmed ? [...history, trimmed] : history
@@ -367,7 +372,7 @@ export function TerminalWindow({
                 <i />
                 <i />
               </span>
-              <span className="terminal-session-title">guest@softlab</span>
+              <span className="terminal-session-title">{getSessionIdentity()}</span>
             </div>
 
             <div className="terminal-chrome-right" onClick={e => e.stopPropagation()}>
@@ -514,7 +519,7 @@ export function TerminalWindow({
             {booted && !isLocked && (
               <form className="terminal-prompt-row" onSubmit={onSubmit}>
                 <label htmlFor="terminal-cmd" className="prompt-prefix">
-                  guest@softlab:~$
+                  {getSessionIdentity()}:~$
                 </label>
                 <span className="prompt-input-wrap">
                   <span className="prompt-mirror" aria-hidden="true">
@@ -606,9 +611,9 @@ export function TerminalWindow({
 
           <div className="terminal-session-bar">
             <span className="session-info">
-              session: guest@softlab · node_01: online
+              session: {getSessionIdentity()} · {ACTIVE_ROOMS[0]?.id ?? 'node_01'}: {ACTIVE_ROOMS[0]?.status === 'active' ? 'online' : 'offline'}
             </span>
-            <span className="credit-mark">crafted by casablanca.</span>
+            <span className="credit-mark">{SYSTEM_CONFIG.creditText}</span>
           </div>
         </section>
       </div>

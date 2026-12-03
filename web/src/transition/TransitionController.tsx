@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { FastForward } from 'lucide-react'
+import { SYSTEM_CONFIG } from '../config/system'
 import { useI18n } from '../i18n'
 import { getRoom, type RoomId } from '../rooms/registry'
+import { canRenderRoom, preloadRoomResources } from '../rooms/roomLoader'
 import type { ReconstructionProgressState } from '../scene/RoomScene'
 import { softlabSound } from '../terminal/sound'
 import { TerminalWindow } from '../terminal/TerminalWindow'
@@ -36,7 +38,7 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
   const [activeRoom, setActiveRoom] = useState<RoomId | null>(null)
   const [selectingRoom, setSelectingRoom] = useState(false)
   const [hasBooted, setHasBooted] = useState(false)
-  const [soundEnabled, setSoundEnabled] = useState(false)
+  const [soundEnabled, setSoundEnabled] = useState(SYSTEM_CONFIG.features.soundEnabledByDefault)
   const [chunkLoaded, setChunkLoaded] = useState(false)
   const [sceneReady, setSceneReady] = useState(false)
   const [sceneError, setSceneError] = useState<string | null>(null)
@@ -119,8 +121,8 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
     setPhase('failed')
   }, [stopTimeline])
 
-  const preloadRoom = useCallback(() => {
-    void import('../scene/RoomScene')
+  const preloadRoom = useCallback((roomId: RoomId) => {
+    void preloadRoomResources(roomId)
       .then(() => {
         setChunkLoaded(true)
       })
@@ -131,14 +133,14 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
 
   const startRoomEntry = useCallback(
     (roomId: RoomId) => {
-      if (isTransitionRunning(phaseRef.current)) return
+      if (isTransitionRunning(phaseRef.current) || !canRenderRoom(roomId)) return
       setHasBooted(true)
       setSelectingRoom(false)
       setActiveRoom(roomId)
       resetTransitionState()
-      preloadRoom()
+      preloadRoom(roomId)
 
-      if (prefersReduced) {
+      if (prefersReduced || !SYSTEM_CONFIG.features.spatialReconstruction) {
         reconstructionRef.current = { stage: 'lighting', progress: 1 }
         setPhase('lighting')
         return
@@ -172,11 +174,11 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
 
   const handleRetryEnter = useCallback(() => {
     const room = activeRoomRef.current
-    if (!room) return
+    if (!room || !canRenderRoom(room)) return
     resetTransitionState()
     setLoadAttempt(n => n + 1)
-    preloadRoom()
-    if (prefersReduced) {
+    preloadRoom(room)
+    if (prefersReduced || !SYSTEM_CONFIG.features.spatialReconstruction) {
       reconstructionRef.current = { stage: 'lighting', progress: 1 }
       setPhase('lighting')
     } else {
@@ -305,7 +307,7 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
     return () => window.clearTimeout(recoveryTimer)
   }, [phase, sceneReady, sceneError, handleSceneError, stopTimeline, t.terminal.loadErrorHint])
 
-  const showRoom = activeRoom === 'node_01' && isSceneMountedPhase(phase)
+  const showRoom = canRenderRoom(activeRoom) && isSceneMountedPhase(phase)
   const showTerminal =
     phase !== 'completed' &&
     (isTerminalVisiblePhase(phase) ||

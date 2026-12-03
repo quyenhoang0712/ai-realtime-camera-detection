@@ -6,7 +6,7 @@
   "outputDirectory": "web/dist",
   "rewrites": [
     {
-      "source": "/((?!assets/|hand-vision/|favicon\\.svg).*)",
+      "source": "/((?!api/|assets/|hand-vision/|favicon\\.svg).*)",
       "destination": "/index.html"
     }
   ],

@@ -1,3 +1,4 @@
+import { SYSTEM_CONFIG } from '../../../../config/system'
 import { getRoom } from '../../../registry'
 import { useVision } from '../VisionContext'
 
@@ -7,7 +8,7 @@ export function SystemTab() {
   const runtime = `${webglStatus} · ${typeof Worker !== 'undefined' ? t.system.worker : t.system.mainThread}`
 
   const rows: readonly [string, string][] = [
-    [t.system.appVersion, 'softlab 1.0.0'],
+    [t.system.appVersion, SYSTEM_CONFIG.versionLabel],
     [t.system.activeNode, room.path],
     [t.system.runtime, runtime],
     [t.system.webgl, webglStatus],
