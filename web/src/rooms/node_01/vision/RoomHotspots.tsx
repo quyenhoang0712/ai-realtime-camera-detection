@@ -1,0 +1,172 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import {
+  ArrowUpRight,
+  BookOpen,
+  Car,
+  Clock,
+  Coffee,
+  FileText,
+  Lamp,
+  Laptop,
+  Lock,
+  Monitor,
+  Speaker,
+  Sun,
+} from 'lucide-react'
+import type { Lang } from '../../../i18n'
+import { INTERACTIVE_LIST, INTERACTIVE_REGISTRY, type InteractiveIconName, type InteractiveId } from './interactions'
+
+export function HotspotIcon({ name, size = 13 }: { name: InteractiveIconName; size?: number }) {
+  const props = { size, strokeWidth: 1.75, 'aria-hidden': true as const }
+  switch (name) {
+    case 'monitor':
+    case 'focus':
+      return <Monitor {...props} />
+    case 'terminal':
+      return <Laptop {...props} />
+    case 'book':
+      return <BookOpen {...props} />
+    case 'lock':
+      return <Lock {...props} />
+    case 'car':
+      return <Car {...props} />
+    case 'speaker':
+      return <Speaker {...props} />
+    case 'clock':
+      return <Clock {...props} />
+    case 'lamp':
+      return <Lamp {...props} />
+    case 'lightbar':
+      return <Sun {...props} />
+    case 'notebook':
+      return <FileText {...props} />
+    case 'coffee':
+      return <Coffee {...props} />
+  }
+}
+
+export interface CursorPoint {
+  x: number
+  y: number
+  boundsW: number
+  boundsH: number
+}
+
+interface RoomHotspotsProps {
+  lang: Lang
+  visible: boolean
+  activeId: InteractiveId | null
+  cursorPos: CursorPoint | null
+  onHoverChange: (id: InteractiveId | null) => void
+  onActivate: (id: InteractiveId) => void
+}
+
+const MODAL_ARROW_IDS = new Set<InteractiveId>([
+  'main_computer',
+  'bookshelf',
+  'macbook',
+  'compute_node',
+  'speakers',
+  'clock',
+  'notebook',
+  'coffee',
+  'hidden_archive',
+])
+
+export function RoomHotspots({
+  lang,
+  visible,
+  activeId,
+  cursorPos,
+  onHoverChange,
+  onActivate,
+}: RoomHotspotsProps) {
+  const tooltipRef = useRef<HTMLDivElement>(null)
+  const [coords, setCoords] = useState<{ left: number; top: number } | null>(null)
+  const activeMeta = visible && activeId ? INTERACTIVE_REGISTRY[activeId] : null
+
+  useLayoutEffect(() => {
+    if (!activeMeta || !cursorPos) {
+      setCoords(null)
+      return
+    }
+    const el = tooltipRef.current
+    const tipW = el?.offsetWidth ?? 168
+    const tipH = el?.offsetHeight ?? 32
+    const pad = 12
+    const offsetX = 16
+    const offsetY = 14
+
+    // Prefer top-right of cursor; flip away cleanly before overflowing viewport edges.
+    let left = cursorPos.x + offsetX
+    if (left + tipW + pad > cursorPos.boundsW) {
+      left = cursorPos.x - tipW - offsetX
+    }
+    left = Math.max(pad, Math.min(cursorPos.boundsW - tipW - pad, left))
+
+    let top = cursorPos.y - tipH - offsetY
+    if (top < pad) {
+      top = cursorPos.y + offsetY + 8
+    }
+    top = Math.max(pad, Math.min(cursorPos.boundsH - tipH - pad, top))
+
+    setCoords({ left: Math.round(left), top: Math.round(top) })
+  }, [activeMeta, cursorPos])
+
+  return (
+    <>
+      {activeMeta && (
+        <div
+          ref={tooltipRef}
+          className={`object-cursor-tooltip ${cursorPos ? '' : 'is-kbd-anchored'}`}
+          role="status"
+          aria-live="polite"
+          style={
+            coords
+              ? { transform: `translate3d(${coords.left}px, ${coords.top}px, 0)` }
+              : undefined
+          }
+        >
+          <span className="object-tooltip-icon">
+            <HotspotIcon name={activeMeta.icon} size={13} />
+          </span>
+          <span className="object-tooltip-label">{activeMeta.name[lang]}</span>
+          {MODAL_ARROW_IDS.has(activeMeta.id) && (
+            <ArrowUpRight size={12} strokeWidth={1.75} className="object-tooltip-arrow" aria-hidden="true" />
+          )}
+        </div>
+      )}
+
+      {/* Visually hidden keyboard triggers preserve full Tab accessibility with zero visual clutter */}
+      <nav
+        className="sr-only"
+        aria-label={lang === 'vi' ? 'Vật thể tương tác trong phòng' : 'Interactive room objects'}
+        aria-hidden={!visible}
+      >
+        {INTERACTIVE_LIST.map(meta => (
+          <button
+            key={meta.id}
+            type="button"
+            tabIndex={visible ? 0 : -1}
+            onFocus={() => onHoverChange(meta.id)}
+            onBlur={() => onHoverChange(null)}
+            onClick={e => {
+              e.stopPropagation()
+              onHoverChange(null)
+              onActivate(meta.id)
+            }}
+            onKeyDown={e => {
+              if (e.key === 'Escape') {
+                e.stopPropagation()
+                onHoverChange(null)
+                e.currentTarget.blur()
+              }
+            }}
+          >
+            {meta.name[lang]} — {meta.description[lang]}
+          </button>
+        ))}
+      </nav>
+    </>
+  )
+}

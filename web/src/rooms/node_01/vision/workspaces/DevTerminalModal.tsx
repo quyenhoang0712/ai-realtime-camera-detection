@@ -15,7 +15,7 @@ export default function DevTerminalModal() {
   const [history, setHistory] = useState<string[]>([])
   const [historyIndex, setHistoryIndex] = useState<number>(-1)
   const [lines, setLines] = useState<DevTerminalOutputLine[]>(() => [
-    { kind: 'accent', text: 'softlab macbook shell · node_01/vision' },
+    { kind: 'accent', text: 'softlab macbook shell · node_01/workspace' },
     {
       kind: 'muted',
       text: vi

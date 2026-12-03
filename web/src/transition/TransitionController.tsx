@@ -1,35 +1,28 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { FastForward } from 'lucide-react'
 import { useI18n } from '../i18n'
 import { getRoom, type RoomId } from '../rooms/registry'
+import type { ReconstructionProgressState } from '../scene/RoomScene'
 import { softlabSound } from '../terminal/sound'
 import { TerminalWindow } from '../terminal/TerminalWindow'
-import { computeAdaptiveQuality, type QualityProfile } from './AdaptiveQuality'
-import {
-  computeAcceleratedFloodVisibleCount,
-  computeFloodLineCount,
-  generateConnectionLogs,
-  generateFatalGlitchLogs,
-  generateOverloadLogs,
-  type FloodLogEntry,
-} from './ErrorFlood'
-import { captureTerminalWindow, type CapturedTerminal } from './TerminalCapture'
+import { computeRealConnectionProgress, getConnectionSequenceLines } from './ConnectionSequence'
 import {
   isSceneMountedPhase,
   isTerminalVisiblePhase,
   isTransitionRunning,
   phaseAtElapsedMs,
-  TRANSITION_TIMELINE_MS,
-  type RoomRevealPhase,
+  RECONSTRUCTION_TIMELINE_MS,
+  toReconstructionStage,
+  type ReconstructionStage,
   type TransitionPhase,
 } from './types'
-
-const VoxelDestruction = lazy(() => import('./VoxelDestruction'))
 
 interface TransitionControllerProps {
   onRenderRoom: (params: {
     roomId: RoomId
     loadAttempt: number
-    revealPhase: RoomRevealPhase
+    revealStage: ReconstructionStage
+    reconstructionRef: RefObject<ReconstructionProgressState>
     onSceneReady: () => void
     onSceneError: (msg: string) => void
     onExitToTerminal: () => void
@@ -44,26 +37,21 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
   const [selectingRoom, setSelectingRoom] = useState(false)
   const [hasBooted, setHasBooted] = useState(false)
   const [soundEnabled, setSoundEnabled] = useState(false)
+  const [chunkLoaded, setChunkLoaded] = useState(false)
   const [sceneReady, setSceneReady] = useState(false)
   const [sceneError, setSceneError] = useState<string | null>(null)
   const [loadAttempt, setLoadAttempt] = useState(0)
+  const [elapsedMs, setElapsedMs] = useState(0)
 
-  const [floodLogs, setFloodLogs] = useState<FloodLogEntry[]>([])
-  const [glitchProgress, setGlitchProgress] = useState(0)
-  const [glitchTick, setGlitchTick] = useState(0)
-  const [captureBundle, setCaptureBundle] = useState<{
-    capture: CapturedTerminal
-    quality: QualityProfile
-  } | null>(null)
-  const [voxelReady, setVoxelReady] = useState(false)
-
-  const windowRef = useRef<HTMLElement>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
+  const reconstructionRef = useRef<ReconstructionProgressState>({ stage: 'hidden', progress: 0 })
   const rafRef = useRef(0)
+  const skippedRef = useRef(false)
   const activeRoomRef = useRef<RoomId | null>(activeRoom)
   activeRoomRef.current = activeRoom
   const phaseRef = useRef<TransitionPhase>(phase)
   phaseRef.current = phase
+  const chunkLoadedRef = useRef(chunkLoaded)
+  chunkLoadedRef.current = chunkLoaded
   const sceneReadyRef = useRef(sceneReady)
   sceneReadyRef.current = sceneReady
   const sceneErrorRef = useRef(sceneError)
@@ -81,15 +69,14 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
     }
   }, [])
 
-  const resetTransitionArtifacts = useCallback(() => {
+  const resetTransitionState = useCallback(() => {
     stopTimeline()
-    setFloodLogs([])
-    setGlitchProgress(0)
-    setGlitchTick(0)
-    setCaptureBundle(null)
-    setVoxelReady(false)
+    skippedRef.current = false
+    setElapsedMs(0)
+    setChunkLoaded(false)
     setSceneReady(false)
     setSceneError(null)
+    reconstructionRef.current = { stage: 'hidden', progress: 0 }
   }, [stopTimeline])
 
   useEffect(() => {
@@ -128,11 +115,19 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
   const handleSceneError = useCallback((msg: string) => {
     stopTimeline()
     softlabSound.stopAll()
-    setCaptureBundle(null)
-    setVoxelReady(false)
     setSceneError(msg)
     setPhase('failed')
   }, [stopTimeline])
+
+  const preloadRoom = useCallback(() => {
+    void import('../scene/RoomScene')
+      .then(() => {
+        setChunkLoaded(true)
+      })
+      .catch(err => {
+        handleSceneError(err instanceof Error ? err.message : t.terminal.loadErrorHint)
+      })
+  }, [handleSceneError, t.terminal.loadErrorHint])
 
   const startRoomEntry = useCallback(
     (roomId: RoomId) => {
@@ -140,196 +135,138 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
       setHasBooted(true)
       setSelectingRoom(false)
       setActiveRoom(roomId)
-      resetTransitionArtifacts()
-
-      void import('./VoxelDestruction').catch(() => {})
-      void import('../scene/RoomScene').catch(err => {
-        handleSceneError(err instanceof Error ? err.message : t.terminal.loadErrorHint)
-      })
+      resetTransitionState()
+      preloadRoom()
 
       if (prefersReduced) {
-        setPhase('reveal')
+        reconstructionRef.current = { stage: 'lighting', progress: 1 }
+        setPhase('lighting')
         return
       }
 
       setPhase('connecting')
     },
-    [prefersReduced, resetTransitionArtifacts, handleSceneError, t.terminal.loadErrorHint],
+    [prefersReduced, resetTransitionState, preloadRoom],
   )
 
   const handleSkipTransition = useCallback(() => {
     if (!isTransitionRunning(phaseRef.current)) return
+    skippedRef.current = true
     stopTimeline()
     softlabSound.stopAll()
-    setCaptureBundle(null)
-    setVoxelReady(false)
-    setFloodLogs([])
     if (sceneReadyRef.current && !sceneErrorRef.current) {
+      reconstructionRef.current = { stage: 'active', progress: 1 }
       setPhase('completed')
     } else {
-      setPhase('reveal')
+      reconstructionRef.current = { stage: 'lighting', progress: 1 }
+      setPhase('lighting')
     }
   }, [stopTimeline])
 
   const handleCancelEnter = useCallback(() => {
-    resetTransitionArtifacts()
+    resetTransitionState()
     softlabSound.stopAll()
     setActiveRoom(null)
     setPhase('idle')
-  }, [resetTransitionArtifacts])
+  }, [resetTransitionState])
 
   const handleRetryEnter = useCallback(() => {
     const room = activeRoomRef.current
     if (!room) return
-    resetTransitionArtifacts()
+    resetTransitionState()
     setLoadAttempt(n => n + 1)
-    void import('./VoxelDestruction').catch(() => {})
-    void import('../scene/RoomScene').catch(err => {
-      handleSceneError(err instanceof Error ? err.message : t.terminal.loadErrorHint)
-    })
-    setPhase(prefersReduced ? 'reveal' : 'connecting')
-  }, [resetTransitionArtifacts, prefersReduced, handleSceneError, t.terminal.loadErrorHint])
+    preloadRoom()
+    if (prefersReduced) {
+      reconstructionRef.current = { stage: 'lighting', progress: 1 }
+      setPhase('lighting')
+    } else {
+      setPhase('connecting')
+    }
+  }, [resetTransitionState, preloadRoom, prefersReduced])
 
   const handleExitToTerminal = useCallback(() => {
-    resetTransitionArtifacts()
+    resetTransitionState()
     softlabSound.stopAll()
     setActiveRoom(null)
     setSelectingRoom(false)
     setPhase('idle')
-  }, [resetTransitionArtifacts])
+  }, [resetTransitionState])
 
-  const timelineRunning = isTransitionRunning(phase)
-  const timelineLang = useRef(lang)
-  timelineLang.current = lang
+  const timelineArmed = Boolean(activeRoom) && isTransitionRunning(phase) && !prefersReduced && !skippedRef.current
 
-  // Unified rAF timeline driver: connecting -> overload -> glitch -> collapse -> reveal -> completed.
+  // Unified rAF driver: connecting -> wireframe -> materials -> lighting -> completed.
+  // Crucially depends on `timelineArmed` (not `phase === 'connecting'`) so phase
+  // transitions do not cancel the active animation loop mid-reconstruction.
   useEffect(() => {
-    if (!activeRoom || !timelineRunning || phaseRef.current !== 'connecting') return
-    const lang = timelineLang.current
-
-    const room = getRoom(activeRoom)
-    const connLogs = generateConnectionLogs(room, lang)
-
-    const bodyEl = bodyRef.current
-    const bodyHeight = bodyEl?.clientHeight ?? 360
-    const bodyStyle = bodyEl ? window.getComputedStyle(bodyEl) : null
-    const fontSizePx = bodyStyle ? parseFloat(bodyStyle.fontSize) || 14 : 14
-    const lineHeightPx = bodyStyle ? parseFloat(bodyStyle.lineHeight) || fontSizePx * 1.5 : 21
-    const isMobile = typeof window !== 'undefined' && (window.innerWidth <= 720 || window.matchMedia('(pointer: coarse)').matches)
-
-    const floodCount = computeFloodLineCount({
-      viewportHeight: typeof window !== 'undefined' ? window.innerHeight : 800,
-      terminalBodyHeight: bodyHeight,
-      fontSizePx,
-      lineHeightPx,
-      isMobile,
-    })
-    const overloadLogs = generateOverloadLogs(floodCount, lang)
-    const fatalLogs = generateFatalGlitchLogs(lang)
+    if (!activeRoom || !timelineArmed) return
 
     softlabSound.playConnect()
 
-    const startTime = performance.now()
-    let lastShownConn = 0
-    let lastShownFlood = 0
-    let fatalAppended = false
-    let rumblePlayed = false
-    let captureDone = false
-    let revealChimePlayed = false
-    let lastTickStep = -1
-    let lastErrorTickAudioAt = 0
+    let prevNow = performance.now()
+    let effectiveElapsed = 0
+    let lastUiSyncMs = -1
+    let lastStageAudio: TransitionPhase = 'connecting'
 
     const step = (now: number) => {
-      const elapsed = now - startTime
-      const targetPhase = phaseAtElapsedMs(elapsed)
+      if (!activeRoomRef.current || skippedRef.current || sceneErrorRef.current) {
+        rafRef.current = 0
+        return
+      }
 
-      if (targetPhase === 'connecting') {
-        const count = elapsed < 120 ? 1 : elapsed < 250 ? 2 : 3
-        if (count !== lastShownConn) {
-          lastShownConn = count
-          setFloodLogs(connLogs.slice(0, count))
+      // Clamp frame delta so slow WebGL shader compilation never skips entire phases.
+      const dt = Math.min(48, Math.max(0, now - prevNow))
+      prevNow = now
+
+      if (!sceneReadyRef.current) {
+        effectiveElapsed = Math.min(effectiveElapsed + dt, RECONSTRUCTION_TIMELINE_MS.connectingEnd - 1)
+      } else {
+        if (effectiveElapsed < RECONSTRUCTION_TIMELINE_MS.connectingEnd) {
+          effectiveElapsed = RECONSTRUCTION_TIMELINE_MS.connectingEnd
+        } else {
+          effectiveElapsed += dt
         }
-      } else if (targetPhase === 'overload') {
-        if (phaseRef.current !== 'overload') {
-          setPhase('overload')
-        }
+      }
+
+      const targetPhase = phaseAtElapsedMs(effectiveElapsed)
+
+      if (targetPhase === 'wireframe') {
         const u =
-          (elapsed - TRANSITION_TIMELINE_MS.connectingEnd) /
-          (TRANSITION_TIMELINE_MS.overloadEnd - TRANSITION_TIMELINE_MS.connectingEnd)
-        const visibleFlood = computeAcceleratedFloodVisibleCount(u, overloadLogs.length)
-        if (visibleFlood !== lastShownFlood) {
-          lastShownFlood = visibleFlood
-          setFloodLogs([...connLogs, ...overloadLogs.slice(0, visibleFlood)])
-          if (now - lastErrorTickAudioAt > Math.max(45, 115 - u * 70)) {
-            lastErrorTickAudioAt = now
-            softlabSound.playErrorTick(u)
-          }
-        }
-      } else if (targetPhase === 'glitch') {
-        if (phaseRef.current !== 'glitch') {
-          setPhase('glitch')
-        }
-        if (!fatalAppended) {
-          fatalAppended = true
-          setFloodLogs([...connLogs, ...overloadLogs, ...fatalLogs])
-        }
-        if (!rumblePlayed) {
-          rumblePlayed = true
-          softlabSound.playGlitchRumble()
-        }
-        const gU = Math.min(
-          1,
-          Math.max(
-            0,
-            (elapsed - TRANSITION_TIMELINE_MS.overloadEnd) /
-              (TRANSITION_TIMELINE_MS.glitchEnd - TRANSITION_TIMELINE_MS.overloadEnd),
-          ),
-        )
-        const tickStep = Math.floor(elapsed / 42)
-        if (tickStep !== lastTickStep) {
-          lastTickStep = tickStep
-          setGlitchProgress(gU)
-          setGlitchTick(tickStep)
-        }
-      } else if (targetPhase === 'collapse') {
-        if (!captureDone) {
-          captureDone = true
-          setGlitchProgress(0)
-          const winEl = windowRef.current
-          if (winEl) {
-            const rect = winEl.getBoundingClientRect()
-            const quality = computeAdaptiveQuality(rect.width, rect.height)
-            const capture = captureTerminalWindow(
-              winEl,
-              quality.cols,
-              quality.rows,
-              quality.captureScale,
-            )
-            setCaptureBundle({ capture, quality })
-          }
-          setPhase('collapse')
-        }
-      } else if (targetPhase === 'reveal') {
-        if (phaseRef.current !== 'reveal') {
-          setPhase('reveal')
-        }
-        if (!revealChimePlayed && sceneReadyRef.current) {
-          revealChimePlayed = true
-          softlabSound.playRoomReveal()
-        }
+          (effectiveElapsed - RECONSTRUCTION_TIMELINE_MS.connectingEnd) /
+          (RECONSTRUCTION_TIMELINE_MS.wireframeEnd - RECONSTRUCTION_TIMELINE_MS.connectingEnd)
+        reconstructionRef.current = { stage: 'wireframe', progress: Math.max(0, Math.min(1, u)) }
+      } else if (targetPhase === 'materials') {
+        const u =
+          (effectiveElapsed - RECONSTRUCTION_TIMELINE_MS.wireframeEnd) /
+          (RECONSTRUCTION_TIMELINE_MS.materialsEnd - RECONSTRUCTION_TIMELINE_MS.wireframeEnd)
+        reconstructionRef.current = { stage: 'materials', progress: Math.max(0, Math.min(1, u)) }
+      } else if (targetPhase === 'lighting') {
+        const u =
+          (effectiveElapsed - RECONSTRUCTION_TIMELINE_MS.materialsEnd) /
+          (RECONSTRUCTION_TIMELINE_MS.lightingEnd - RECONSTRUCTION_TIMELINE_MS.materialsEnd)
+        reconstructionRef.current = { stage: 'lighting', progress: Math.max(0, Math.min(1, u)) }
       } else if (targetPhase === 'completed') {
-        if (sceneReadyRef.current && !sceneErrorRef.current) {
-          setCaptureBundle(null)
-          setVoxelReady(false)
-          setFloodLogs([])
-          setPhase('completed')
-          rafRef.current = 0
-          return
+        reconstructionRef.current = { stage: 'active', progress: 1 }
+        setPhase('completed')
+        rafRef.current = 0
+        return
+      } else {
+        reconstructionRef.current = { stage: 'hidden', progress: 0 }
+      }
+
+      if (phaseRef.current !== targetPhase) {
+        setPhase(targetPhase)
+        if (targetPhase !== lastStageAudio) {
+          lastStageAudio = targetPhase
+          if (targetPhase === 'wireframe') softlabSound.playStageCue(440)
+          else if (targetPhase === 'materials') softlabSound.playStageCue(523.25)
+          else if (targetPhase === 'lighting') softlabSound.playRoomReveal()
         }
-        // Hold safely in reveal until sceneReady arrives (or timeout guard triggers).
-        if (phaseRef.current !== 'reveal') {
-          setPhase('reveal')
-        }
+      }
+
+      // Throttle React progress/text updates to ~15Hz while WebGL sweep updates at full 60fps via ref.
+      if (now - lastUiSyncMs > 66 || phaseRef.current !== targetPhase) {
+        lastUiSyncMs = now
+        setElapsedMs(effectiveElapsed)
       }
 
       rafRef.current = window.requestAnimationFrame(step)
@@ -337,49 +274,64 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
 
     rafRef.current = window.requestAnimationFrame(step)
     return () => stopTimeline()
-  }, [activeRoom, loadAttempt, timelineRunning, stopTimeline])
+  }, [activeRoom, loadAttempt, timelineArmed, stopTimeline])
 
-  // Reduced-motion quick reveal completion once scene is ready.
+  // Reduced-motion or Skip waiting on scene readiness -> complete immediately.
   useEffect(() => {
-    if (!prefersReduced || phase !== 'reveal' || !sceneReady || sceneError) return
+    if ((!prefersReduced && !skippedRef.current) || phase !== 'lighting' || !sceneReady || sceneError) return
+    const delay = skippedRef.current ? 16 : RECONSTRUCTION_TIMELINE_MS.reducedMotionReveal
     const id = window.setTimeout(() => {
-      setFloodLogs([])
+      reconstructionRef.current = { stage: 'active', progress: 1 }
       setPhase('completed')
-    }, TRANSITION_TIMELINE_MS.reducedMotionReveal)
+    }, delay)
     return () => window.clearTimeout(id)
   }, [prefersReduced, phase, sceneReady, sceneError])
 
-  // Safety timeout guard if 3D scene fails to become ready in reveal.
+  // Safety recovery: if animation stalls despite scene readiness, safely reveal Workspace;
+  // if scene fails to initialize within sceneTimeout, surface real error with Retry/Return.
   useEffect(() => {
-    if (phase !== 'reveal' || sceneReady || sceneError) return
-    const timer = window.setTimeout(() => {
-      handleSceneError(t.terminal.loadErrorHint)
-    }, TRANSITION_TIMELINE_MS.sceneTimeout)
-    return () => window.clearTimeout(timer)
-  }, [phase, sceneReady, sceneError, handleSceneError, t.terminal.loadErrorHint])
+    if (!isTransitionRunning(phase) || sceneError) return
+    if (!sceneReady) {
+      const timer = window.setTimeout(() => {
+        handleSceneError(t.terminal.loadErrorHint)
+      }, RECONSTRUCTION_TIMELINE_MS.sceneTimeout)
+      return () => window.clearTimeout(timer)
+    }
+    const recoveryTimer = window.setTimeout(() => {
+      stopTimeline()
+      reconstructionRef.current = { stage: 'active', progress: 1 }
+      setPhase('completed')
+    }, RECONSTRUCTION_TIMELINE_MS.animationStallTimeout)
+    return () => window.clearTimeout(recoveryTimer)
+  }, [phase, sceneReady, sceneError, handleSceneError, stopTimeline, t.terminal.loadErrorHint])
 
   const showRoom = activeRoom === 'node_01' && isSceneMountedPhase(phase)
-  const showTerminal = phase !== 'completed' && (isTerminalVisiblePhase(phase) || phase === 'collapse' || phase === 'reveal')
+  const showTerminal =
+    phase !== 'completed' &&
+    (isTerminalVisiblePhase(phase) ||
+      (phase === 'wireframe' && elapsedMs < RECONSTRUCTION_TIMELINE_MS.connectingEnd + 280))
+  const revealStage = toReconstructionStage(phase)
 
-  const revealPhase: RoomRevealPhase = useMemo(() => {
-    if (phase === 'completed') return 'active'
-    if (phase === 'reveal') return sceneReady ? 'revealing' : 'hidden'
-    if (phase === 'collapse' && sceneReady && voxelReady) return 'behind-voxels'
-    return 'hidden'
-  }, [phase, sceneReady, voxelReady])
+  const connectionLines = useMemo(() => {
+    if (!activeRoom || !isTransitionRunning(phase)) return []
+    const room = getRoom(activeRoom)
+    return getConnectionSequenceLines(room, lang, chunkLoaded, sceneReady, phase, elapsedMs)
+  }, [activeRoom, phase, lang, chunkLoaded, sceneReady, elapsedMs])
 
-  const handleFirstVoxelFrame = useCallback(() => {
-    setVoxelReady(true)
-  }, [])
+  const connectionProgress = useMemo(() => {
+    if (!isTransitionRunning(phase)) return 0
+    return computeRealConnectionProgress({ phase, chunkLoaded, sceneReady, elapsedMs })
+  }, [phase, chunkLoaded, sceneReady, elapsedMs])
 
-  const handleVoxelContextLost = useCallback(() => {
-    // Graceful WebGL fallback: clear voxel overlay and transition straight to room reveal.
-    setCaptureBundle(null)
-    setVoxelReady(false)
-    if (phaseRef.current === 'collapse') {
-      setPhase('reveal')
-    }
-  }, [])
+  const statusText = useMemo(() => {
+    if (phase === 'wireframe') return t.terminal.reconstructing
+    if (phase === 'materials') return t.terminal.mapping
+    if (phase === 'lighting') return t.terminal.calibrating
+    return t.terminal.connecting
+  }, [phase, t])
+
+  const transitioning = isTransitionRunning(phase)
+  const isDissolving = phase === 'wireframe' || phase === 'materials' || phase === 'lighting'
 
   return (
     <div className="app-stage">
@@ -388,7 +340,8 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
         onRenderRoom({
           roomId: activeRoom,
           loadAttempt,
-          revealPhase,
+          revealStage,
+          reconstructionRef,
           onSceneReady: handleSceneReady,
           onSceneError: handleSceneError,
           onExitToTerminal: handleExitToTerminal,
@@ -400,13 +353,9 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
           selectingRoom={selectingRoom}
           alreadyBooted={hasBooted}
           soundEnabled={soundEnabled}
-          floodLogs={floodLogs}
-          glitchProgress={glitchProgress}
-          glitchTick={glitchTick}
-          voxelReady={voxelReady}
+          connectionLines={connectionLines}
+          connectionProgress={connectionProgress}
           sceneError={sceneError}
-          windowRef={windowRef}
-          bodyRef={bodyRef}
           onBootComplete={handleBootComplete}
           onToggleSound={handleToggleSound}
           onOpenSelector={handleOpenSelector}
@@ -418,19 +367,25 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
         />
       )}
 
-      {captureBundle && (phase === 'collapse' || phase === 'reveal') && (
-        <Suspense fallback={null}>
-          <VoxelDestruction
-            capture={captureBundle.capture}
-            quality={captureBundle.quality}
-            collapseDurationMs={
-              TRANSITION_TIMELINE_MS.revealEnd - TRANSITION_TIMELINE_MS.glitchEnd
-            }
-            onFirstFrameRendered={handleFirstVoxelFrame}
-            onVoxelImpact={intensity => softlabSound.playVoxelImpact(intensity)}
-            onContextLost={handleVoxelContextLost}
-          />
-        </Suspense>
+      {transitioning && (
+        <div className="reconstruction-hud" aria-live="polite">
+          {isDissolving && (
+            <span className="reconstruction-stage-pill">
+              <span className="status-dot" aria-hidden="true" />
+              <span>{statusText}</span>
+              <span className="reconstruction-pct">{connectionProgress}%</span>
+            </span>
+          )}
+          <button
+            type="button"
+            className="transition-skip-pill"
+            onClick={handleSkipTransition}
+            aria-label={t.terminal.skip}
+          >
+            <FastForward size={13} aria-hidden="true" />
+            <span>{t.terminal.skip}</span>
+          </button>
+        </div>
       )}
     </div>
   )

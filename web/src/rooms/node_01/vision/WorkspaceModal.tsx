@@ -44,6 +44,9 @@ export function WorkspaceModal() {
   const previewVideoRef = useRef<HTMLVideoElement>(null)
   const overlayElRef = useRef<HTMLCanvasElement | null>(null)
   const [copiedLink, setCopiedLink] = useState(false)
+  const [controlsOpen, setControlsOpen] = useState(() =>
+    typeof window === 'undefined' ? true : window.innerWidth > 660,
+  )
   const { state, canSwitchCamera, start, stop, switchCamera } = webcam
   const live = state.status === 'live'
   const requesting = state.status === 'requesting'
@@ -132,13 +135,16 @@ export function WorkspaceModal() {
         setExpanded(false)
       }}
       onClose={() => setExpanded(false)}
+      onClick={e => {
+        if (e.target === dialogRef.current) setExpanded(false)
+      }}
       aria-labelledby="workspace-title"
     >
       <header className="camera-head">
         <div className="camera-name">
           <span className="camera-icon"><Terminal size={18} strokeWidth={1.75} aria-hidden="true" /></span>
           <div>
-            <span className="micro">&gt;_ softlab / vision</span>
+            <span className="micro">&gt;_ node_01 / workspace</span>
             <h1 id="workspace-title">{t.camera.workspaceTitle}</h1>
           </div>
         </div>
@@ -162,7 +168,7 @@ export function WorkspaceModal() {
         </div>
       </header>
 
-      <div className="studio-tablist" role="tablist" aria-label="Workspace views">
+      <div className="studio-tablist" role="tablist" aria-label="Vision Studio views">
         {STUDIO_TAB_IDS.map(tabId => (
           <button
             key={tabId}
@@ -263,7 +269,11 @@ export function WorkspaceModal() {
             )}
           </div>
 
-          <details className="vision-controls" open>
+          <details
+            className="vision-controls"
+            open={controlsOpen}
+            onToggle={e => setControlsOpen(e.currentTarget.open)}
+          >
             <summary>{t.camera.gesturesTitle}<ChevronDown size={15} aria-hidden="true" /></summary>
             <div className="vision-switches">
               {switches.map(item => (

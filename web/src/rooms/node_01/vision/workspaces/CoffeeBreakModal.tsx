@@ -14,7 +14,7 @@ export default function CoffeeBreakModal() {
     >
       <div className="ws-card" style={{ gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Coffee size={18} color="#A68A64" aria-hidden="true" />
+          <Coffee size={18} color="var(--text-secondary)" aria-hidden="true" />
           <span className="ws-path">ceramic mug · warm roast</span>
         </div>
 

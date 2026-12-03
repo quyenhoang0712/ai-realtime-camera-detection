@@ -129,28 +129,65 @@ export function shadowMap() {
   })
 }
 
-export function wallFinish(left: boolean) {
-  return texture(512, 384, (ctx, w, h) => {
-    const base = ctx.createLinearGradient(0, 0, w * .45, h)
-    base.addColorStop(0, left ? '#f5f0e6' : '#f7f2e9')
-    base.addColorStop(.6, left ? '#ebe2d3' : '#eee5d7')
-    base.addColorStop(1, left ? '#dfd2be' : '#e2d6c3')
-    ctx.fillStyle = base
+export function wallFinish(_left: boolean) {
+  return wallPlasterTextures().map
+}
+
+export function wallPlasterTextures() {
+  // Neutral grayscale micro-mineral plaster grain (tints cleanly with #B9AD9C without adding yellow dye).
+  const albedo = texture(256, 256, (ctx, w, h) => {
+    const next = seeded(917)
+    ctx.fillStyle = '#faf9f7'
     ctx.fillRect(0, 0, w, h)
 
-    const corner = ctx.createLinearGradient(left ? w : 0, 0, left ? w * .76 : w * .28, 0)
-    corner.addColorStop(0, 'rgba(89, 68, 56, 0.26)')
-    corner.addColorStop(.35, 'rgba(120, 96, 76, 0.11)')
-    corner.addColorStop(1, 'rgba(120, 96, 76, 0)')
-    ctx.fillStyle = corner
-    ctx.fillRect(0, 0, w, h)
+    // Ultra-soft seamless trowel mottling (wrapped across edges for clean tiling)
+    for (let i = 0; i < 42; i++) {
+      const cx = next() * w
+      const cy = next() * h
+      const r = 24 + next() * 54
+      const v = next() > 0.5 ? 255 : 226
+      const alpha = 0.025 + next() * 0.025
+      for (const ox of [-w, 0, w]) {
+        for (const oy of [-h, 0, h]) {
+          const g = ctx.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, r)
+          g.addColorStop(0, `rgba(${v}, ${v}, ${v}, ${alpha})`)
+          g.addColorStop(1, `rgba(${v}, ${v}, ${v}, 0)`)
+          ctx.fillStyle = g
+          ctx.fillRect(0, 0, w, h)
+        }
+      }
+    }
 
-    const bounce = ctx.createRadialGradient(w * .57, h * .24, 5, w * .57, h * .24, w * .54)
-    bounce.addColorStop(0, left ? 'rgba(255, 246, 228, 0.34)' : 'rgba(255, 244, 220, 0.42)')
-    bounce.addColorStop(1, 'rgba(245, 240, 230, 0)')
-    ctx.fillStyle = bounce
-    ctx.fillRect(0, 0, w, h)
+    // Subtle limestone pore stipple
+    for (let i = 0; i < 1600; i++) {
+      const x = next() * w
+      const y = next() * h
+      const lum = next() > 0.45 ? 236 : 254
+      ctx.fillStyle = `rgba(${lum}, ${lum}, ${lum}, ${0.04 + next() * 0.04})`
+      ctx.fillRect(x, y, 1 + (next() > 0.7 ? 1 : 0), 1)
+    }
   })
+  albedo.wrapS = albedo.wrapT = T.RepeatWrapping
+  albedo.repeat.set(0.45, 0.45)
+
+  const bump = texture(256, 256, (ctx, w, h) => {
+    const next = seeded(409)
+    ctx.fillStyle = '#808080'
+    ctx.fillRect(0, 0, w, h)
+
+    for (let i = 0; i < 2200; i++) {
+      const x = next() * w
+      const y = next() * h
+      const v = Math.round(118 + next() * 20)
+      ctx.fillStyle = `rgb(${v}, ${v}, ${v})`
+      ctx.fillRect(x, y, 1 + (next() > 0.6 ? 1 : 0), 1 + (next() > 0.7 ? 1 : 0))
+    }
+  })
+  bump.colorSpace = T.NoColorSpace
+  bump.wrapS = bump.wrapT = T.RepeatWrapping
+  bump.repeat.set(0.45, 0.45)
+
+  return { map: albedo, bumpMap: bump }
 }
 
 export function deskGrain() {

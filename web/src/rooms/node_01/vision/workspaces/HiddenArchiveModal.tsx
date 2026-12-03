@@ -33,7 +33,7 @@ export default function HiddenArchiveModal() {
           <>
             <div className="ws-dev-line" style={{ marginTop: 10 }}>welcome to the hidden archive.</div>
             <div className="ws-dev-line is-muted">crafted by casablanca.</div>
-            <div className="ws-dev-line" style={{ marginTop: 12, color: '#D8C3A5' }}>
+            <div className="ws-dev-line" style={{ marginTop: 12, color: 'var(--accent)' }}>
               {vi
                 ? 'Triết lý softlab: công nghệ không nhất thiết phải lạnh lẽo hay chói gắt. Một bàn gỗ óc chó, ánh đèn vàng 2700K, terminal retro và mô hình thị giác máy tính thời gian thực có thể cùng tồn tại thật tĩnh tại.'
                 : 'softlab philosophy: technical tools do not need neon glare or cold glass. Warm walnut timber, 2700K desk light, retro monospace terminals, and real-time computer vision belong in the same quiet room.'}

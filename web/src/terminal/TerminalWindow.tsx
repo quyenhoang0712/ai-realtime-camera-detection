@@ -4,12 +4,10 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
-  type RefObject,
 } from 'react'
-import { CornerDownLeft, ArrowLeft, ArrowRight, Volume2, VolumeX, FastForward } from 'lucide-react'
+import { CornerDownLeft, ArrowLeft, ArrowRight, Volume2, VolumeX } from 'lucide-react'
 import { useI18n } from '../i18n'
 import { isRoomAvailable, ROOM_REGISTRY, type RoomId } from '../rooms/registry'
 import {
@@ -22,8 +20,7 @@ import {
 import { BOOT_STEP_DELAYS_MS, SOFTLAB_ASCII_LOGO } from './TerminalBoot'
 import { useCommandHistory } from './useCommandHistory'
 import { softlabSound } from './sound'
-import type { FloodLogEntry } from '../transition/ErrorFlood'
-import { computeGlitchFrame, corruptLineText } from '../transition/GlitchEffect'
+import type { ConnectionLogLine } from '../transition/ConnectionSequence'
 import { isTransitionRunning, type TransitionPhase } from '../transition/types'
 
 export interface TerminalWindowProps {
@@ -31,13 +28,9 @@ export interface TerminalWindowProps {
   selectingRoom: boolean
   alreadyBooted: boolean
   soundEnabled: boolean
-  floodLogs: readonly FloodLogEntry[]
-  glitchProgress: number
-  glitchTick: number
-  voxelReady: boolean
+  connectionLines: readonly ConnectionLogLine[]
+  connectionProgress: number
   sceneError: string | null
-  windowRef: RefObject<HTMLElement | null>
-  bodyRef: RefObject<HTMLDivElement | null>
   onBootComplete: () => void
   onToggleSound: () => void
   onOpenSelector: () => void
@@ -53,13 +46,9 @@ export function TerminalWindow({
   selectingRoom,
   alreadyBooted,
   soundEnabled,
-  floodLogs,
-  glitchProgress,
-  glitchTick,
-  voxelReady,
+  connectionLines,
+  connectionProgress,
   sceneError,
-  windowRef,
-  bodyRef,
   onBootComplete,
   onToggleSound,
   onOpenSelector,
@@ -87,13 +76,13 @@ export function TerminalWindow({
 
   const nextId = useRef(0)
   const pageRef = useRef<HTMLElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const transitioning = isTransitionRunning(phase)
   const isFailed = phase === 'failed'
   const isLocked = transitioning || isFailed
-  const isGlitching = phase === 'glitch'
-  const isCollapsingOrReveal = phase === 'collapse' || phase === 'reveal' || phase === 'completed'
+  const isDissolving = phase === 'wireframe' || phase === 'materials' || phase === 'lighting' || phase === 'completed'
 
   const makeLines = useCallback(
     (items: Omit<TerminalLine, 'id'>[]): TerminalLine[] =>
@@ -107,7 +96,6 @@ export function TerminalWindow({
     onBootComplete()
   }, [onBootComplete])
 
-  // Fast staggered boot on first visit.
   useEffect(() => {
     if (booted) {
       onBootComplete()
@@ -125,13 +113,11 @@ export function TerminalWindow({
     return () => timers.forEach(id => window.clearTimeout(id))
   }, [booted, onBootComplete])
 
-  // Auto-scroll terminal log cleanly as boot, command output, or overload flood updates.
   useEffect(() => {
     const el = bodyRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [bodyRef, visibleBootCount, lines, booted, selectingRoom, floodLogs.length, phase, sceneError])
+  }, [visibleBootCount, lines, booted, selectingRoom, connectionLines.length, phase, sceneError])
 
-  // Visual Viewport API tracking for iOS Safari, Android Chrome, and Instagram In-App Browser.
   useEffect(() => {
     const vv = window.visualViewport
     const page = pageRef.current
@@ -159,9 +145,8 @@ export function TerminalWindow({
       page.style.removeProperty('--vv-height')
       page.style.removeProperty('--vv-top')
     }
-  }, [bodyRef])
+  }, [])
 
-  // Dismiss mobile virtual keyboard immediately whenever room entry transition begins.
   useEffect(() => {
     if (!transitioning) return
     inputRef.current?.blur()
@@ -170,7 +155,6 @@ export function TerminalWindow({
     }
   }, [transitioning])
 
-  // Keyboard skip during boot or active transition.
   useEffect(() => {
     if (booted && !transitioning) return
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -186,7 +170,6 @@ export function TerminalWindow({
     return () => window.removeEventListener('keydown', onKey)
   }, [booted, transitioning, skipBoot, onSkipTransition])
 
-  // Shortcut key '1' or 'Escape' in room selector mode.
   useEffect(() => {
     if (!selectingRoom || isLocked) return
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -204,7 +187,6 @@ export function TerminalWindow({
     return () => window.removeEventListener('keydown', onKey)
   }, [selectingRoom, isLocked, onCloseSelector, onSelectRoom])
 
-  // Focus input automatically on desktop only; never force-open virtual keyboard on touch devices.
   useEffect(() => {
     if (!booted || isLocked) return
     if (!window.matchMedia('(pointer: coarse)').matches) {
@@ -292,7 +274,6 @@ export function TerminalWindow({
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
-      // IME safety: never submit while composing Vietnamese Telex/VNI or CJK input.
       if (e.nativeEvent.isComposing || e.keyCode === 229) {
         e.preventDefault()
         return
@@ -337,37 +318,22 @@ export function TerminalWindow({
 
   const suggestion = useMemo(() => getInlineSuggestion(input), [input])
   const renderedBoot = t.terminal.bootLines.slice(0, visibleBootCount)
-  const glitchFrame = useMemo(
-    () => (isGlitching ? computeGlitchFrame(glitchProgress, glitchTick) : null),
-    [isGlitching, glitchProgress, glitchTick],
-  )
-
-  const windowStyle = useMemo<CSSProperties | undefined>(() => {
-    if (!glitchFrame) return undefined
-    return {
-      transform: `translate3d(${glitchFrame.jitterX}px, ${glitchFrame.jitterY}px, 0) skewX(${glitchFrame.skewX}deg)`,
-      '--glitch-chroma': `${glitchFrame.chromaPx}px`,
-      '--glitch-slice': `${glitchFrame.sliceOffsetPx}px`,
-    } as CSSProperties
-  }, [glitchFrame])
 
   const statusText = useMemo(() => {
     if (phase === 'connecting') return t.terminal.connecting
-    if (phase === 'overload' || phase === 'glitch') return t.terminal.overload
-    if (phase === 'collapse') return t.terminal.collapsing
-    if (phase === 'reveal') return t.terminal.revealing
+    if (phase === 'wireframe') return t.terminal.reconstructing
+    if (phase === 'materials') return t.terminal.mapping
+    if (phase === 'lighting') return t.terminal.calibrating
     if (phase === 'failed') return 'error'
     return t.terminal.connectedReady
   }, [phase, t])
 
   const statusClass =
-    phase === 'overload' || phase === 'glitch' || phase === 'failed'
+    phase === 'failed'
       ? 'is-critical'
-      : phase === 'connecting' || phase === 'collapse' || phase === 'reveal'
+      : transitioning
         ? 'is-amber'
         : 'is-ready'
-
-  const hideWindowForVoxels = isCollapsingOrReveal && voxelReady
 
   return (
     <main
@@ -375,8 +341,7 @@ export function TerminalWindow({
       className={[
         'terminal-page',
         keyboardOpen ? 'is-kbd-open' : '',
-        isCollapsingOrReveal ? 'is-collapsing' : '',
-        phase === 'reveal' || phase === 'completed' ? 'is-revealing' : '',
+        isDissolving ? 'is-dissolving' : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -385,18 +350,9 @@ export function TerminalWindow({
 
       <div className="terminal-shell">
         <section
-          ref={windowRef}
-          style={windowStyle}
-          className={[
-            'terminal-window',
-            isGlitching ? 'is-glitching' : '',
-            phase === 'overload' ? 'is-overloading' : '',
-            hideWindowForVoxels ? 'is-voxel-captured' : '',
-          ]
-            .filter(Boolean)
-            .join(' ')}
+          className={`terminal-window ${isDissolving ? 'is-dissolving' : ''}`}
           aria-label="softlab interactive terminal"
-          aria-hidden={hideWindowForVoxels}
+          aria-hidden={isDissolving}
           onClick={() => {
             if (!booted) skipBoot()
             else if (!isLocked && !window.matchMedia('(pointer: coarse)').matches) {
@@ -404,7 +360,6 @@ export function TerminalWindow({
             }
           }}
         >
-          {/* Title bar */}
           <div className="terminal-chrome">
             <div className="terminal-chrome-left">
               <span className="terminal-dots" aria-hidden="true">
@@ -461,7 +416,6 @@ export function TerminalWindow({
             </div>
           </div>
 
-          {/* Scrollable terminal body */}
           <div className="terminal-body" ref={bodyRef}>
             <div className="ascii-banner" aria-label="SOFTLAB">
               <pre className="ascii-logo" aria-hidden="true">
@@ -515,29 +469,24 @@ export function TerminalWindow({
               </div>
             )}
 
-            {/* Simulated overload & fatal crash logs */}
-            {floodLogs.length > 0 && (
-              <div className="flood-log-stream" role="status" aria-live="polite">
-                {floodLogs.map((entry, idx) => {
-                  const shouldGlitch = isGlitching && idx >= Math.max(0, floodLogs.length - 14)
-                  const displayMsg = shouldGlitch
-                    ? corruptLineText(entry.message, glitchProgress, glitchTick, idx + 1)
-                    : entry.message
-                  const sliceShift =
-                    isGlitching && idx % 5 === glitchTick % 5
-                      ? { transform: `translateX(${((idx % 3) - 1) * (glitchFrame?.sliceOffsetPx ?? 2)}px)` }
-                      : undefined
-                  return (
-                    <p
-                      key={entry.id}
-                      style={sliceShift}
-                      className={`term-line flood-line level-${entry.level}`}
-                    >
-                      <span className={`status-tag tag-${entry.level}`}>{entry.tag}</span>
-                      <span> {displayMsg}</span>
-                    </p>
-                  )
-                })}
+            {connectionLines.length > 0 && (
+              <div className="connection-sequence" role="status" aria-live="polite">
+                {connectionLines.map(item => (
+                  <p key={item.id} className={`term-line tone-${item.tone}`}>
+                    {renderLineTokens(item.text)}
+                  </p>
+                ))}
+                {transitioning && (
+                  <div className="connection-progress-row" aria-label={`${connectionProgress}%`}>
+                    <span className="connection-progress-track">
+                      <span
+                        className="connection-progress-fill"
+                        style={{ width: `${connectionProgress}%` }}
+                      />
+                    </span>
+                    <span className="connection-progress-pct">{connectionProgress}%</span>
+                  </div>
+                )}
               </div>
             )}
 
@@ -611,7 +560,6 @@ export function TerminalWindow({
             )}
           </div>
 
-          {/* Quick command bar + single primary action */}
           <div className="terminal-footer" onClick={e => e.stopPropagation()}>
             <div className="quick-commands" role="region" aria-label="Quick commands">
               {QUICK_TERMINAL_COMMANDS.filter(cmd => cmd !== 'enterroom').map(cmd => (
@@ -633,17 +581,17 @@ export function TerminalWindow({
             {selectingRoom ? (
               <button
                 type="button"
-                className="button enter-node-btn"
+                className="ui-btn ui-btn--secondary enter-node-btn"
                 disabled={isLocked}
                 onClick={onCloseSelector}
               >
-                <ArrowLeft size={14} aria-hidden="true" />
+                <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
                 <span>{t.terminal.backBtn}</span>
               </button>
             ) : (
               <button
                 type="button"
-                className="button primary enter-node-btn"
+                className="ui-btn ui-btn--primary enter-node-btn"
                 disabled={isLocked}
                 onClick={() => {
                   if (!booted) skipBoot()
@@ -651,12 +599,11 @@ export function TerminalWindow({
                 }}
               >
                 <span>{t.terminal.joinPrimaryBtn}</span>
-                <ArrowRight size={15} aria-hidden="true" />
+                <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>
             )}
           </div>
 
-          {/* Session bar */}
           <div className="terminal-session-bar">
             <span className="session-info">
               session: guest@softlab · node_01: online
@@ -665,18 +612,6 @@ export function TerminalWindow({
           </div>
         </section>
       </div>
-
-      {transitioning && (
-        <button
-          type="button"
-          className="transition-skip-pill"
-          onClick={onSkipTransition}
-          aria-label={t.terminal.skip}
-        >
-          <FastForward size={13} aria-hidden="true" />
-          <span>{t.terminal.skip}</span>
-        </button>
-      )}
     </main>
   )
 }

@@ -65,19 +65,13 @@ export default function PorscheGalleryModal() {
       subtitle={vi ? 'Ấn phẩm ô tô trong kho lưu trữ Softlab' : 'Automotive study prints from the Softlab archive'}
       wide
     >
-      <div className="ws-split" style={{ gridTemplateColumns: 'minmax(0, 1fr) 260px' }}>
-        <div className="ws-card" style={{ alignItems: 'center', justifyContent: 'center', minHeight: 320 }}>
+      <div className="ws-split ws-split-media">
+        <div className="ws-card ws-media-stage">
           {dataUrls[index] && (
             <img
               src={dataUrls[index]}
               alt={frame.title[lang]}
-              style={{
-                maxHeight: '52dvh',
-                maxWidth: '100%',
-                borderRadius: 6,
-                border: '8px solid #f2eadc',
-                boxShadow: '0 10px 28px rgb(0 0 0 / 0.45)',
-              }}
+              className="ws-framed-print is-light-mat"
             />
           )}
         </div>

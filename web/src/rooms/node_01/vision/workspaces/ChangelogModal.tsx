@@ -40,10 +40,10 @@ const ENTRIES = [
     },
   },
   {
-    ref: 'node_01 / vision · expansion',
+    ref: 'node_01 / workspace · expansion',
     title: {
-      en: 'Multi-Object Interactive Computer Vision Workspace',
-      vi: 'Mở rộng Không gian Thị giác Máy tính Đa vật thể Tương tác',
+      en: 'Multi-Object Interactive Workspace Expansion',
+      vi: 'Mở rộng Không gian Làm việc Đa vật thể Tương tác',
     },
     items: {
       en: [
@@ -73,10 +73,10 @@ export default function ChangelogModal() {
           <article key={entry.ref} className="ws-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <span className="ws-path">{entry.ref}</span>
-              <FileText size={14} color="#A68A64" aria-hidden="true" />
+              <FileText size={14} color="var(--text-secondary)" aria-hidden="true" />
             </div>
             <h3>{entry.title[lang]}</h3>
-            <ul style={{ margin: '2px 0 0', paddingLeft: 18, color: '#D8C3A5', fontSize: '0.76rem', lineHeight: 1.55 }}>
+            <ul className="ws-changelog-list">
               {entry.items[lang].map((line, i) => (
                 <li key={i}>{line}</li>
               ))}

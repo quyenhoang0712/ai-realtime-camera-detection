@@ -12,9 +12,18 @@ function tagInteractive(group: T.Group, id: InteractiveId) {
 
 export function buildLaptopSetup(at: V3, yaw: number) {
   const m = new Model()
-  m.box([0, .011, 0], [.62, .022, .43], '#cbc3b8', .01, [0, 0, 0], 'metal')
+  m.box([0, .011, 0], [.62, .022, .43], '#c6c5bd', .01, [0, 0, 0], 'metal')
   m.box([0, .023, -.04], [.52, .005, .20], '#383029', .002)
-  m.box([0, .023, .125], [.20, .004, .12], '#b6aea3', .002, [0, 0, 0], 'metal')
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 12; col++) {
+      if (row === 3 && col > 3 && col < 8) continue
+      const space = row === 3 && col === 3
+      m.box([(col - 5.5 + (space ? 2 : 0)) * .042, .028, -.108 + row * .045],
+        [space ? .204 : .036, .006, .036], '#595955', 0)
+    }
+  }
+  m.box([0, .022, .13], [.21, .003, .115], '#9d9d94', .001, undefined, 'metal')
+  m.box([0, .024, .13], [.202, .002, .107], '#c0c0b7', .001, undefined, 'metal')
   m.box([0, .025, -.208], [.44, .014, .016], '#4c433b', .004, [0, 0, 0], 'metal')
 
   const lid = new Model()
@@ -70,7 +79,7 @@ export function buildSpeakers(placements: readonly { pos: V3; rotY: number; volu
   const container = new T.Group()
   for (const p of placements) {
     const m = new Model()
-    m.box([0, .014, 0], [.165, .022, .185], '#3b3029', .006, [0, 0, 0], 'soft')
+    m.box([0, .011, 0], [.165, .022, .185], '#3b3029', .006, [0, 0, 0], 'soft')
     m.box([0, .155, 0], [.185, .265, .195], '#6b503f', .016, [-.06, 0, 0], 'clay')
     m.box([0, .155, .088], [.162, .242, .022], '#2b231e', .008, [-.06, 0, 0], 'clay')
     // Woofer & dome tweeter
@@ -90,7 +99,7 @@ export function buildSpeakers(placements: readonly { pos: V3; rotY: number; volu
 
 export function buildRetroClock(at: V3, yaw: number) {
   const m = new Model()
-  m.box([0, .012, 0], [.28, .022, .10], '#3b3029', .006)
+  m.box([0, .011, 0], [.28, .022, .10], '#3b3029', .006)
   m.box([0, .095, 0], [.31, .148, .115], '#594438', .022, [-.12, 0, 0], 'clay')
   m.box([0, .096, .054], [.28, .118, .014], '#221c18', .008, [-.12, 0, 0], 'clay')
   const clockFace = createClockTexture()
@@ -141,7 +150,7 @@ export function buildCoffeeMug(at: V3, yaw: number) {
 
 export function buildNotebookAndPen(at: V3, yaw: number) {
   const m = new Model()
-  m.box([0, .012, 0], [.34, .022, .44], '#ebe1ce', .008, [0, 0, 0], 'soft')
+  m.box([0, .011, 0], [.34, .022, .44], '#ebe1ce', .008, [0, 0, 0], 'soft')
   m.box([-.152, .013, 0], [.038, .024, .442], '#594438', .006)
   m.box([.08, .024, -.04], [.016, .006, .34], '#a68a64', .002)
   // Minimal pen resting diagonally on cover

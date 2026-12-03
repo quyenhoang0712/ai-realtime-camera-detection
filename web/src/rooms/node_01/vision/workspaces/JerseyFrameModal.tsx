@@ -23,19 +23,13 @@ export default function JerseyFrameModal() {
       title={vi ? 'Áo Đấu Manchester United — Bruno #8' : 'Manchester United — Bruno #8 Framed Kit'}
       subtitle={vi ? 'Khung áo số 8 B. Fernandes trong kho lưu trữ Softlab' : 'Framed match kit from the Softlab archive'}
     >
-      <div className="ws-split" style={{ gridTemplateColumns: 'minmax(0, 1fr) 240px' }}>
-        <div className="ws-card" style={{ alignItems: 'center', justifyContent: 'center', minHeight: 300 }}>
+      <div className="ws-split ws-split-media-narrow">
+        <div className="ws-card ws-media-stage">
           {dataUrl && (
             <img
               src={dataUrl}
               alt="Manchester United Bruno Fernandes #8 jersey shadowbox frame"
-              style={{
-                maxHeight: '54dvh',
-                maxWidth: '100%',
-                borderRadius: 6,
-                border: '8px solid #3b2e26',
-                boxShadow: '0 10px 28px rgb(0 0 0 / 0.45)',
-              }}
+              className="ws-framed-print is-walnut-frame"
             />
           )}
         </div>

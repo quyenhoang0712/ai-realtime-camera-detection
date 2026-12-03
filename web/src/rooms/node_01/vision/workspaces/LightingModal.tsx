@@ -49,10 +49,11 @@ export default function LightingModal() {
       <div className="ws-card">
         <div className="ws-range-row">
           <div className="ws-range-label">
-            <span>{vi ? 'Cường độ sáng tổng thể' : 'Room Brightness'}</span>
+            <label htmlFor="lighting-brightness">{vi ? 'Cường độ sáng tổng thể' : 'Room Brightness'}</label>
             <span>{Math.round(lighting.brightness * 100)}%</span>
           </div>
           <input
+            id="lighting-brightness"
             type="range"
             className="ws-slider"
             min={0.4}
@@ -65,10 +66,11 @@ export default function LightingModal() {
 
         <div className="ws-range-row">
           <div className="ws-range-label">
-            <span>{vi ? 'Nhiệt độ màu ấm (4200K → 2700K)' : 'Warm Color Temperature (4200K → 2700K)'}</span>
+            <label htmlFor="lighting-warmth">{vi ? 'Nhiệt độ màu ấm (4200K → 2700K)' : 'Warm Color Temperature (4200K → 2700K)'}</label>
             <span>{Math.round(4200 - lighting.warmth * 1500)} K</span>
           </div>
           <input
+            id="lighting-warmth"
             type="range"
             className="ws-slider"
             min={0}

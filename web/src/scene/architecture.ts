@@ -1,13 +1,17 @@
 import * as T from 'three'
-import { floorboards, shadowMap, texture } from './artwork'
+import { floorboards, shadowMap, texture, wallPlasterTextures } from './artwork'
 import { picture, type V3 } from './geometry'
-import { Interior, brass, halfPi, iron, oak, placement, walnut } from './interior'
+import { Interior, brass, halfPi, iron, oak, walnut } from './interior'
 import { paintView } from './sideWindow'
+import { chairPosition } from './workstationLayout'
 import type { Daypart } from './lighting'
 
 const width = 7.8,
   depth = 6.0,
   height = 3.55
+const postWidth = 0.09
+const backPostStart = width / 2 - postWidth
+const windowPostStart = depth / 2 - postWidth
 
 function plate(scene: Interior, at: V3, w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) {
   const map = texture(512, 96, draw)
@@ -15,17 +19,52 @@ function plate(scene: Interior, at: V3, w: number, h: number, draw: (ctx: Canvas
   mesh.raycast = () => {}
 }
 
-function windowWall(scene: Interior) {
+function createWallPlasterMaterial(): T.MeshStandardMaterial {
+  const { map, bumpMap } = wallPlasterTextures()
+  return new T.MeshStandardMaterial({
+    color: '#B9AD9C',
+    map,
+    bumpMap,
+    bumpScale: 0.0022,
+    roughness: 0.93,
+    metalness: 0,
+  })
+}
+
+function worldScaledBox(sx: number, sy: number, sz: number): T.BoxGeometry {
+  const geo = new T.BoxGeometry(sx, sy, sz)
+  const pos = geo.getAttribute('position')
+  const norm = geo.getAttribute('normal')
+  const uv = geo.getAttribute('uv')
+  // Project UVs in world meters so plaster micro-grain tiles uniformly across every wall pier.
+  for (let i = 0; i < pos.count; i++) {
+    const nx = Math.abs(norm.getX(i))
+    const ny = Math.abs(norm.getY(i))
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    const z = pos.getZ(i)
+    if (nx > 0.5) uv.setXY(i, z, y)
+    else if (ny > 0.5) uv.setXY(i, x, z)
+    else uv.setXY(i, x, y)
+  }
+  uv.needsUpdate = true
+  return geo
+}
+
+function windowWall(scene: Interior, wallMaterial: T.MeshStandardMaterial) {
   const x = -3.81,
     z = -1.055,
     cy = 2.24,
     w = 2.78,
     h = 1.52
-  const plaster = '#e5dccb'
   const edge = (za: number, zb: number, bottom: number, top: number) =>
-    scene.part('block', 'matte', plaster, [x, (bottom + top) / 2, (za + zb) / 2], [0.17, top - bottom, zb - za])
+    scene.mesh(
+      worldScaledBox(0.17, top - bottom, zb - za),
+      wallMaterial,
+      [x, (bottom + top) / 2, (za + zb) / 2],
+    )
   edge(-3, z - w / 2, 0, height)
-  edge(z + w / 2, 3, 0, height)
+  edge(z + w / 2, windowPostStart, 0, height)
   edge(z - w / 2, z + w / 2, 0, cy - h / 2)
   edge(z - w / 2, z + w / 2, cy + h / 2, height)
 
@@ -58,15 +97,64 @@ function windowWall(scene: Interior) {
   }
 }
 
-function partition(scene: Interior, at: V3, yaw: number, span: number, glass: T.Material) {
-  const local = placement(at, yaw)
-  const h = 2.76
-  for (const x of [-span / 2, span / 2]) {
-    scene.part('board', 'metal', iron, [x, h / 2, 0], [0.033, h, 0.047], undefined, local)
+function backWallWithDoor(scene: Interior, wallMaterial: T.MeshStandardMaterial) {
+  const cx = 2.92, jamb = 0.047, opening = 1.14, head = 2.62
+  const left = cx - opening / 2, right = cx + opening / 2
+  const wall = new T.Shape()
+  wall.moveTo(-width / 2, 0)
+  wall.lineTo(left, 0)
+  wall.lineTo(left, head)
+  wall.lineTo(right, head)
+  wall.lineTo(right, 0)
+  wall.lineTo(backPostStart, 0)
+  wall.lineTo(backPostStart, height)
+  wall.lineTo(-width / 2, height)
+  wall.closePath()
+  scene.mesh(new T.ExtrudeGeometry(wall, { depth: 0.18, bevelEnabled: false }),
+    wallMaterial, [0, 0, -3])
+
+  // Seat the jamb inside the opening, with the architrave slightly proud of the plaster.
+  for (const side of [-1, 1]) {
+    const edge = cx + side * opening / 2
+    scene.part('block', 'wood', walnut, [edge - side * jamb / 2, head / 2, -2.91], [jamb, head, 0.18])
+    scene.part('board', 'wood', walnut, [edge, head / 2, -2.812], [0.068, head, 0.032])
   }
-  for (const y of [0.075, h]) scene.part('board', 'metal', iron, [0, y, 0], [span + 0.03, 0.035, 0.047], undefined, local)
-  const pane = scene.mesh(new T.PlaneGeometry(span - 0.038, h - 0.105), glass, [0, h / 2 + 0.035, 0], local)
-  pane.castShadow = pane.receiveShadow = false
+  scene.part('block', 'wood', walnut, [cx, head - jamb / 2, -2.91], [opening - 2 * jamb, jamb, 0.18])
+  scene.part('board', 'wood', walnut, [cx, head, -2.812], [opening + 0.068, 0.068, 0.032])
+  for (const [start, end] of [[-3.725, left - 0.034], [right + 0.034, backPostStart]]) {
+    scene.part('block', 'wood', '#b8a184', [(start + end) / 2, 0.091, -2.797], [end - start, 0.17, 0.046])
+  }
+
+  // Assemble the leaf around a glazed light. Its front face sits behind the casing.
+  const bottom = 0.021, top = head - jamb - 0.007, face = -2.853
+  const paneX = cx + 0.20, paneWidth = 0.175, sill = 1.43, lintel = 2.31
+  const paneLeft = paneX - paneWidth / 2, paneRight = paneX + paneWidth / 2
+  const leafBoard = (x0: number, x1: number, y0: number, y1: number) =>
+    scene.part('block', 'wood', '#a07b57', [(x0 + x1) / 2, (y0 + y1) / 2, face - 0.027],
+      [y1 - y0, x1 - x0, 0.054], [0, 0, halfPi])
+  leafBoard(left + jamb + 0.006, paneLeft, bottom, top)
+  leafBoard(paneRight, right - jamb - 0.006, bottom, top)
+  leafBoard(paneLeft, paneRight, bottom, sill)
+  leafBoard(paneLeft, paneRight, lintel, top)
+  const paneY = (sill + lintel) / 2
+  scene.part('block', 'matte', '#c3c4af', [paneX, paneY, face - 0.023], [paneWidth, lintel - sill, 0.012])
+  for (const x of [paneLeft, paneRight]) {
+    scene.part('board', 'wood', walnut, [x, paneY, face], [0.018, lintel - sill, 0.021])
+  }
+  for (const y of [sill, lintel]) {
+    scene.part('board', 'wood', walnut, [paneX, y, face], [paneWidth + 0.018, 0.018, 0.021])
+  }
+  scene.part('board', 'metal', iron, [cx - 0.34, 1.067, face + 0.009], [0.065, 0.156, 0.018])
+  scene.part('cylinder', 'metal', brass, [cx - 0.34, 1.09, face + 0.047], [0.03, 0.065, 0.03], [halfPi, 0, 0])
+  scene.part('board', 'metal', brass, [cx - 0.28, 1.09, face + 0.078], [0.15, 0.027, 0.031])
+  plate(scene, [cx - 0.165, 1.78, face + 0.002], 0.366, 0.077, (ctx) => {
+    ctx.fillStyle = '#48453c'
+    ctx.fillRect(0, 0, 512, 96)
+    ctx.fillStyle = '#eee2c6'
+    ctx.font = '500 49px monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText('STUDIO 01', 256, 66)
+  })
 }
 
 export function architecture(scene: Interior) {
@@ -81,14 +169,20 @@ export function architecture(scene: Interior) {
     new T.MeshStandardMaterial({ map: floorboards(23), color: '#eadfcb', roughness: 0.82 }),
   )
   floor.raycast = () => {}
-  scene.part('board', 'matte', '#ede5d6', [0, height / 2, -2.91], [width, height, 0.18])
-  const updateWindow = windowWall(scene)
-  scene.part('board', 'wood', '#9c7956', [0, height + 0.025, -2.91], [width + 0.055, 0.065, 0.225])
-  scene.part('board', 'wood', '#9c7956', [-3.81, height + 0.025, 0.01], [0.215, 0.065, 6.05])
-  scene.part('board', 'wood', '#b89c7c', [3.855, height / 2, -2.91], [0.09, height, 0.21])
-  scene.part('board', 'wood', '#b89c7c', [-3.81, height / 2, 2.976], [0.2, height, 0.059])
-  scene.part('board', 'wood', '#b8a184', [-3.704, 0.092, 0.05], [0.066, 0.17, 5.87])
-  scene.part('board', 'wood', '#b8a184', [0, 0.092, -2.791], [7.45, 0.17, 0.067])
+  const wallMaterial = createWallPlasterMaterial()
+  backWallWithDoor(scene, wallMaterial)
+  const updateWindow = windowWall(scene, wallMaterial)
+  // The plaster and skirting end at the inside face of each solid end post.
+  // Run the grain up the posts and carry them from the slab to the underside of the cap.
+  scene.part('block', 'wood', '#b89c7c', [backPostStart + postWidth / 2, height / 2, -2.887],
+    [height, postWidth, 0.226], [0, 0, halfPi])
+  scene.part('block', 'wood', '#b89c7c', [-3.783, height / 2, windowPostStart + postWidth / 2],
+    [height, 0.224, postWidth], [0, 0, halfPi])
+  scene.part('block', 'wood', '#9c7956', [0, height + 0.0325, -2.887], [width + 0.055, 0.065, 0.25])
+  scene.part('block', 'wood', '#9c7956', [-3.783, height + 0.0325, 0.128], [0.25, 0.065, 5.78])
+  const skirtingStart = -2.82
+  scene.part('block', 'wood', '#b8a184', [-3.698, 0.091, (skirtingStart + windowPostStart) / 2],
+    [0.054, 0.17, windowPostStart - skirtingStart])
 
   // Alternate timber battens and linen acoustic panels in one recessed joinery frame.
   scene.part('board', 'wood', '#6a5140', [-1.44, 1.96, -2.765], [4.12, 2.17, 0.094])
@@ -99,37 +193,6 @@ export function architecture(scene: Interior) {
     scene.part('board', 'fabric', '#c8bda6', [-1.72 + i * 0.929, 1.96, -2.683], [0.915, 2.11, 0.079])
   }
 
-  const doorX = 2.92
-  scene.part('board', 'wood', '#684d36', [doorX, 1.32, -2.744], [1.14, 2.62, 0.105])
-  scene.part('board', 'wood', '#a07b57', [doorX, 1.29, -2.667], [2.5, 1.025, 0.048], [0, 0, halfPi])
-  for (const sign of [-1, 1]) scene.part('board', 'wood', walnut, [doorX + sign * 0.553, 1.32, -2.656], [0.062, 2.64, 0.079])
-  scene.part('board', 'wood', walnut, [doorX, 2.625, -2.656], [1.16, 0.064, 0.08])
-  scene.part('board', 'metal', iron, [doorX - 0.33, 1.066, -2.626], [0.075, 0.216, 0.026])
-  scene.part('board', 'metal', brass, [doorX - 0.265, 1.096, -2.589], [0.177, 0.027, 0.048])
-  scene.part('board', 'wood', '#6b513d', [doorX + 0.208, 1.89, -2.63], [0.229, 0.956, 0.023])
-  scene.part('board', 'matte', '#bec0ad', [doorX + 0.208, 1.89, -2.61], [0.174, 0.896, 0.015])
-  for (let i = 0; i < 6; i++) scene.part('block', 'matte', '#e0d9c0', [doorX + 0.133 + i * 0.029, 1.89, -2.597], [0.008, 0.891, 0.009])
-  plate(scene, [doorX - 0.165, 1.78, -2.629], 0.366, 0.077, (ctx) => {
-    ctx.fillStyle = '#48453c'
-    ctx.fillRect(0, 0, 512, 96)
-    ctx.fillStyle = '#eee2c6'
-    ctx.font = '500 49px monospace'
-    ctx.textAlign = 'center'
-    ctx.fillText('STUDIO 01', 256, 66)
-  })
-
-  const glass = new T.MeshPhongMaterial({
-    color: '#b7ccc5',
-    transparent: true,
-    opacity: 0.105,
-    depthWrite: false,
-    shininess: 48,
-    specular: '#a5aea7',
-    side: T.DoubleSide,
-    forceSinglePass: true,
-  })
-  partition(scene, [-3.25, 0.018, 2.93], 0, 1.13, glass)
-  partition(scene, [3.83, 0.018, -2.05], halfPi, 1.51, glass)
   plate(scene, [-2.12, -0.243, 3.066], 1.46, 0.148, (ctx) => {
     ctx.fillStyle = '#443b2e'
     ctx.fillRect(0, 0, 512, 96)
@@ -150,11 +213,8 @@ export function shadows(scene: Interior) {
     const p = picture(scene.root, [w, d], at, [-halfPi, 0, 0], mat)
     p.raycast = () => {}
   }
-  ground([-0.9, 0.01, -0.53], 1.46, 1.31)
+  ground([chairPosition[0], 0.01, chairPosition[2]], 1.46, 1.31)
   ground([-1.36, 0.011, -1.9], 4.65, 2.08)
-  ground([1.92, 0.033, -0.36], 1.63, 1.46)
-  ground([1.76, 0.034, 1.08], 1.22, 1.0)
   ground([3.23, 0.012, -0.66], 1.05, 0.92)
-  ground([0.9, 0.033, 0.32], 0.91, 0.89)
   ground([0.26, -0.405, 0.29], 10.4, 8.4)
 }

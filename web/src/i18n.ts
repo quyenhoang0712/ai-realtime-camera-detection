@@ -20,9 +20,9 @@ export interface Dictionary {
     ready: string
     connectedReady: string
     connecting: string
-    overload: string
-    collapsing: string
-    revealing: string
+    reconstructing: string
+    mapping: string
+    calibrating: string
     soundOn: string
     soundOff: string
     promptPlaceholder: string
@@ -55,18 +55,8 @@ export interface Dictionary {
     langSwitched: (lang: Lang) => string
     langListHeader: string
     langUsage: string
-    loadingSteps: readonly string[]
-    recoveryCommand: string
-    recoveryOk: readonly string[]
-    accessGranted: string
     loadErrorTitle: string
     loadErrorHint: string
-    warnings: readonly {
-      code: string
-      kind: 'warning' | 'error'
-      title: string
-      body: string
-    }[]
   }
   room: {
     description: string
@@ -224,9 +214,9 @@ const en: Dictionary = {
     ready: 'ready',
     connectedReady: 'connected / ready',
     connecting: 'connecting',
-    overload: 'overload',
-    collapsing: 'collapsing',
-    revealing: 'revealing',
+    reconstructing: 'reconstructing',
+    mapping: 'mapping materials',
+    calibrating: 'calibrating light',
     soundOn: 'sound: on',
     soundOff: 'sound: off',
     promptPlaceholder: "type 'help' or 'joinroom 01'...",
@@ -244,12 +234,9 @@ const en: Dictionary = {
     selectRoomPrompt: "select an online node, or type 'back':",
     bootLines: [
       'softlab / personal computing environment',
-      '',
       '[ OK ] connection established',
       '[ OK ] environment initialized',
       '[ OK ] session ready',
-      '',
-      'welcome to my digital space.',
       '',
       'available nodes:',
       '├── 01 / workspace   [online]',
@@ -295,43 +282,11 @@ const en: Dictionary = {
     langSwitched: lang => (lang === 'vi' ? 'language set to Vietnamese (vi).' : 'language set to English (en).'),
     langListHeader: 'available languages:',
     langUsage: "usage: 'lang en' or 'lang vi'",
-    loadingSteps: [
-      '[ OK ] resolving node_01',
-      '[ OK ] spatial environment located',
-      '[ OK ] geometry buffer initialized',
-    ],
-    recoveryCommand: '[ SYS ] RELEASING PHYSICAL CONSTRAINTS...',
-    recoveryOk: [
-      '[ OK ] environment restored',
-      '[ OK ] connection established',
-      '[ OK ] access granted',
-    ],
-    accessGranted: 'ACCESS GRANTED',
     loadErrorTitle: 'failed to initialize 3D environment.',
     loadErrorHint: 'a required scene asset could not be loaded. check your connection and retry.',
-    warnings: [
-      {
-        code: 'WARNING / SIM-01',
-        kind: 'warning',
-        title: 'Subsystem Notice',
-        body: 'Visual subsystem not initialized.',
-      },
-      {
-        code: 'ERROR / SIM-02',
-        kind: 'error',
-        title: 'Handshake Delay',
-        body: 'Environment handshake interrupted.',
-      },
-      {
-        code: 'WARNING / SIM-03',
-        kind: 'warning',
-        title: 'Auto Recovery',
-        body: 'Recovery protocol activated.',
-      },
-    ],
   },
   room: {
-    description: 'Computer Vision Environment',
+    description: 'Interactive 3D Workspace',
     terminalBtn: 'terminal',
     fullscreen: 'Fullscreen',
     exitFullscreen: 'Exit fullscreen',
@@ -344,7 +299,7 @@ const en: Dictionary = {
     zoomIn: 'Zoom in',
     resetCamera: 'Reset camera view',
     webglUnavailable: 'WebGL context unavailable on this browser.',
-    openWorkspace: 'open vision workspace',
+    openWorkspace: 'open vision studio',
     capabilities: 'Camera · Pipeline · Hand Tracking',
   },
   monitor: {
@@ -379,7 +334,7 @@ const en: Dictionary = {
     flipCamera: 'flip camera',
     stopCamera: 'stop camera',
     returnToMonitor: 'return to monitor',
-    workspaceTitle: 'Vision Workspace',
+    workspaceTitle: 'Vision Studio',
     privacyNotice: 'on-device inference only — video frames are never uploaded or stored.',
     handPaused: 'Hand tracking paused',
     loadingModel: 'Loading MediaPipe hand model…',
@@ -490,9 +445,9 @@ const vi: Dictionary = {
     ready: 'sẵn sàng',
     connectedReady: 'đã kết nối / sẵn sàng',
     connecting: 'đang kết nối',
-    overload: 'quá tải',
-    collapsing: 'đang phân rã',
-    revealing: 'đang mở phòng',
+    reconstructing: 'tái dựng hình học',
+    mapping: 'ánh xạ vật liệu',
+    calibrating: 'hiệu chỉnh ánh sáng',
     soundOn: 'âm: bật',
     soundOff: 'âm: tắt',
     promptPlaceholder: "nhập 'help' hoặc 'joinroom 01'...",
@@ -510,12 +465,9 @@ const vi: Dictionary = {
     selectRoomPrompt: "chọn node đang hoạt động, hoặc nhập 'back':",
     bootLines: [
       'softlab / personal computing environment',
-      '',
       '[ OK ] đã thiết lập kết nối',
       '[ OK ] môi trường đã khởi tạo',
       '[ OK ] phiên làm việc sẵn sàng',
-      '',
-      'chào mừng đến với không gian số của tôi.',
       '',
       'các node hiện có:',
       '├── 01 / workspace   [trực tuyến]',
@@ -561,43 +513,11 @@ const vi: Dictionary = {
     langSwitched: lang => (lang === 'vi' ? 'đã chuyển giao diện sang Tiếng Việt (vi).' : 'đã chuyển giao diện sang Tiếng Anh (en).'),
     langListHeader: 'ngôn ngữ hỗ trợ:',
     langUsage: "cú pháp: 'lang en' hoặc 'lang vi'",
-    loadingSteps: [
-      '[ OK ] đang định vị node_01',
-      '[ OK ] đã xác định không gian 3D',
-      '[ OK ] đã khởi tạo bộ đệm hình học',
-    ],
-    recoveryCommand: '[ SYS ] ĐANG GIẢI PHÓNG RÀNG BUỘC VẬT LÝ...',
-    recoveryOk: [
-      '[ OK ] môi trường đã được khôi phục',
-      '[ OK ] kết nối đã thiết lập',
-      '[ OK ] đã cấp quyền truy cập',
-    ],
-    accessGranted: 'ACCESS GRANTED · ĐÃ CẤP QUYỀN',
     loadErrorTitle: 'không thể khởi tạo không gian 3D.',
     loadErrorHint: 'tài nguyên scene không thể tải. hãy kiểm tra kết nối và thử lại.',
-    warnings: [
-      {
-        code: 'WARNING / SIM-01',
-        kind: 'warning',
-        title: 'Thông báo hệ thống con',
-        body: 'Phân hệ hiển thị chưa được khởi tạo.',
-      },
-      {
-        code: 'ERROR / SIM-02',
-        kind: 'error',
-        title: 'Gián đoạn bắt tay',
-        body: 'Bắt tay môi trường bị gián đoạn.',
-      },
-      {
-        code: 'WARNING / SIM-03',
-        kind: 'warning',
-        title: 'Khôi phục tự động',
-        body: 'Đã kích hoạt giao thức khôi phục.',
-      },
-    ],
   },
   room: {
-    description: 'Môi trường Thị giác Máy tính',
+    description: 'Không gian làm việc 3D',
     terminalBtn: 'terminal',
     fullscreen: 'Toàn màn hình',
     exitFullscreen: 'Thoát toàn màn hình',
@@ -610,7 +530,7 @@ const vi: Dictionary = {
     zoomIn: 'Phóng to',
     resetCamera: 'Đặt lại góc nhìn',
     webglUnavailable: 'Trình duyệt này chưa hỗ trợ ngữ cảnh WebGL.',
-    openWorkspace: 'mở vision workspace',
+    openWorkspace: 'mở vision studio',
     capabilities: 'Camera · Pipeline · Theo dõi tay',
   },
   monitor: {
@@ -645,7 +565,7 @@ const vi: Dictionary = {
     flipCamera: 'đổi camera',
     stopCamera: 'tắt camera',
     returnToMonitor: 'thu nhỏ về màn hình',
-    workspaceTitle: 'Vision Workspace',
+    workspaceTitle: 'Vision Studio',
     privacyNotice: 'xử lý cục bộ trên thiết bị — video không bao giờ được tải lên hay lưu trữ.',
     handPaused: 'Nhận diện bàn tay đang tắt',
     loadingModel: 'Đang tải model MediaPipe…',

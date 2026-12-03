@@ -36,12 +36,12 @@ export default function ClockModal() {
     >
       <div className="ws-card" style={{ alignItems: 'flex-start', gap: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <ClockIcon size={16} color="#87947D" aria-hidden="true" />
+          <ClockIcon size={16} color="var(--success)" aria-hidden="true" />
           <span className="ws-path">{tz}</span>
         </div>
 
         <div className="ws-clock-readout">{timeText}</div>
-        <div style={{ fontSize: '0.88rem', color: '#D8C3A5' }}>{dateText}</div>
+        <div style={{ fontSize: '0.88rem', color: 'var(--accent)' }}>{dateText}</div>
 
         <div className="ws-chip-row" style={{ marginTop: 4 }}>
           <button type="button" className="ws-chip" aria-pressed={clock24h} onClick={() => setClock24h(true)}>

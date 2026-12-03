@@ -7,7 +7,7 @@ export const SOFTLAB_ASCII_LOGO: readonly string[] = [
   '╚══════╝ ╚═════╝ ╚═╝        ╚═╝   ╚══════╝╚═╝  ╚═╝╚═════╝ ',
 ]
 
-// Compact staggered boot delays (~720ms total) so initial startup feels crisp and responsive.
+// Compact staggered boot delays (~560ms total) so initial startup feels crisp and responsive.
 export const BOOT_STEP_DELAYS_MS: readonly number[] = [
-  50, 120, 210, 300, 390, 460, 520, 580, 630, 670, 710, 750, 790,
+  40, 100, 170, 240, 300, 350, 410, 460, 510, 560,
 ]

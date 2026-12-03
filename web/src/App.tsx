@@ -8,15 +8,17 @@ function SoftlabShell() {
       onRenderRoom={({
         roomId,
         loadAttempt,
-        revealPhase,
+        revealStage,
+        reconstructionRef,
         onSceneReady,
         onSceneError,
         onExitToTerminal,
       }) => (
         <VisionRoom
           key={`${roomId}-${loadAttempt}`}
-          visible={revealPhase !== 'hidden'}
-          revealPhase={revealPhase}
+          visible={revealStage !== 'hidden'}
+          revealStage={revealStage}
+          reconstructionRef={reconstructionRef}
           onSceneReady={onSceneReady}
           onSceneError={onSceneError}
           onExitToTerminal={onExitToTerminal}

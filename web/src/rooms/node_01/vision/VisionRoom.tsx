@@ -1,15 +1,16 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Check, Copy, Focus, Maximize, Maximize2, Minimize, Minimize2, Minus, Monitor, Plus, RotateCcw } from 'lucide-react'
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { ArrowLeft, BookOpen, Check, Copy, Focus, Maximize, Maximize2, Minimize, Minimize2, Minus, Plus, RotateCcw } from 'lucide-react'
 import { LightingSelect } from './LightingSelect'
 import { useI18n } from '../../../i18n'
-import type { RoomCommand, View } from '../../../scene/RoomScene'
-import type { RoomRevealPhase } from '../../../transition/types'
+import type { ReconstructionProgressState, RoomCommand, View } from '../../../scene/RoomScene'
+import type { ReconstructionStage } from '../../../transition/types'
 import { getRoom } from '../../registry'
 import { INTERACTIVE_REGISTRY, type InteractiveId } from './interactions'
 import { detectWebGL, useVision, VisionProvider } from './VisionContext'
 import { WorkspaceModal } from './WorkspaceModal'
 import { WorkspaceHost } from './WorkspaceHost'
 import { MobileInteractionDock } from './MobileInteractionDock'
+import { RoomHotspots, type CursorPoint } from './RoomHotspots'
 
 const RoomScene = lazy(() => import('../../../scene/RoomScene'))
 
@@ -25,7 +26,8 @@ class SceneBoundary extends Component<
 
 interface VisionRoomShellProps {
   visible: boolean
-  revealPhase: RoomRevealPhase
+  revealStage: ReconstructionStage
+  reconstructionRef?: RefObject<ReconstructionProgressState>
   view: View
   setView: (view: View) => void
   onSceneReady: () => void
@@ -35,7 +37,8 @@ interface VisionRoomShellProps {
 
 function VisionRoomShell({
   visible,
-  revealPhase,
+  revealStage,
+  reconstructionRef,
   view,
   setView,
   onSceneReady,
@@ -51,12 +54,11 @@ function VisionRoomShell({
   const [full, setFull] = useState(false)
   const [fullError, setFullError] = useState('')
   const [copiedFallbackUrl, setCopiedFallbackUrl] = useState(false)
-  const [monitorHovered, setMonitorHovered] = useState(false)
-  const [markerHovered, setMarkerHovered] = useState(false)
   const [hoveredObject, setHoveredObject] = useState<InteractiveId | null>(null)
+  const [hotspotHoveredId, setHotspotHoveredId] = useState<InteractiveId | null>(null)
+  const [cursorPos, setCursorPos] = useState<CursorPoint | null>(null)
   const command = useRef<((command: RoomCommand) => void) | null>(null)
-  const markerRef = useRef<HTMLDivElement>(null)
-  const tooltipRef = useRef<HTMLDivElement>(null)
+  const viewportRef = useRef<HTMLDivElement>(null)
   const notifiedReady = useRef(false)
 
   const markReady = useCallback(() => {
@@ -110,9 +112,15 @@ function VisionRoomShell({
   }
 
   const handleSelectInteractive = useCallback((id: InteractiveId) => {
+    setHoveredObject(null)
+    setHotspotHoveredId(null)
+    setCursorPos(null)
+    if (id === 'main_computer') {
+      vision.setExpanded(true)
+      return
+    }
     const entry = INTERACTIVE_REGISTRY[id]
     if (!entry) return
-    setHoveredObject(null)
     vision.openWorkspace(entry.workspace)
   }, [vision])
 
@@ -127,11 +135,17 @@ function VisionRoomShell({
 
   const exploring = view === 'room'
   const isFocused = view === 'focused' || view === 'focusing'
-  const touchCapable = typeof window !== 'undefined' && window.matchMedia('(hover: none), (pointer: coarse)').matches
   const canFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled)
-  const showHotspot = ready && exploring && !failed && !vision.expanded && !vision.activeWorkspace
-  const showEnterComputer = showHotspot && !touchCapable && (monitorHovered || markerHovered)
-  const hoveredMeta = hoveredObject && showHotspot && !touchCapable ? INTERACTIVE_REGISTRY[hoveredObject] : null
+  const showHotspots = ready && exploring && !failed && revealStage === 'active' && !vision.expanded && !vision.activeWorkspace
+  const activeHotspotId = showHotspots ? (hotspotHoveredId ?? hoveredObject) : null
+
+  useEffect(() => {
+    if (!showHotspots) {
+      setHoveredObject(null)
+      setHotspotHoveredId(null)
+      setCursorPos(null)
+    }
+  }, [showHotspots])
 
   const fallbackUI = (
     <div className="unavailable">
@@ -167,11 +181,11 @@ function VisionRoomShell({
   )
 
   const revealClass =
-    revealPhase === 'active'
+    revealStage === 'active'
       ? 'is-visible'
-      : revealPhase === 'revealing'
+      : revealStage === 'lighting'
         ? 'is-revealing'
-        : revealPhase === 'behind-voxels'
+        : revealStage === 'wireframe' || revealStage === 'materials'
           ? 'is-behind-voxels'
           : 'is-preloading'
 
@@ -179,7 +193,7 @@ function VisionRoomShell({
     <main
       className={`lab view-${view} ${revealClass}`}
       data-daypart={vision.daypart}
-      aria-hidden={revealPhase !== 'active'}
+      aria-hidden={revealStage !== 'active'}
     >
       <div className="space-backdrop" aria-hidden="true" />
 
@@ -188,37 +202,51 @@ function VisionRoomShell({
           <div className="brand">
             <span className="brand-mark" aria-hidden="true">&gt;_</span>
             <h1 className="brand-title">softlab</h1>
+            <span className="ui-status room-node-pill">{room.path}</span>
           </div>
-          <p className="room-meta">
-            <span className="room-node">{room.path}</span>
-            <span className="room-sep" aria-hidden="true">·</span>
-            <span>{t.room.description}</span>
-          </p>
+          <p className="room-meta">{t.room.description}</p>
         </div>
 
-        <LightingSelect />
-        <div className="top-actions">
-          <div className="lang-switch" role="group" aria-label="Language">
-            <button type="button" className="lang-btn" aria-pressed={lang === 'en'} onClick={() => setLang('en')}>
+        <div className="top-actions" role="toolbar" aria-label={lang === 'vi' ? 'Công cụ không gian' : 'Workspace utilities'}>
+          <LightingSelect />
+          <div className="ui-segmented hud-lang-switch" role="group" aria-label={lang === 'vi' ? 'Ngôn ngữ' : 'Language'}>
+            <button
+              type="button"
+              className="ui-segmented__item"
+              aria-pressed={lang === 'en'}
+              title="English"
+              onClick={() => setLang('en')}
+            >
               en
             </button>
-            <button type="button" className="lang-btn" aria-pressed={lang === 'vi'} onClick={() => setLang('vi')}>
+            <button
+              type="button"
+              className="ui-segmented__item"
+              aria-pressed={lang === 'vi'}
+              title="Tiếng Việt"
+              onClick={() => setLang('vi')}
+            >
               vi
             </button>
           </div>
-          <button type="button" className="surface-btn text-btn" onClick={handleExit}>
-            <ArrowLeft size={14} aria-hidden="true" />
+          <button
+            type="button"
+            className="ui-btn ui-btn--secondary hud-terminal-btn"
+            onClick={handleExit}
+            title={lang === 'vi' ? 'Quay lại Terminal' : 'Return to Terminal'}
+          >
+            <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
             <span>{t.room.terminalBtn}</span>
           </button>
           {canFullscreen && (
             <button
               type="button"
-              className="surface-btn icon-button"
+              className="ui-btn ui-btn--secondary ui-btn--icon"
               onClick={() => void toggleFullscreen()}
               title={full ? t.room.exitFullscreen : t.room.fullscreen}
               aria-label={full ? t.room.exitFullscreen : t.room.fullscreen}
             >
-              {full ? <Minimize size={16} aria-hidden="true" /> : <Maximize size={16} aria-hidden="true" />}
+              {full ? <Minimize size={14} strokeWidth={1.75} aria-hidden="true" /> : <Maximize size={14} strokeWidth={1.75} aria-hidden="true" />}
             </button>
           )}
         </div>
@@ -230,8 +258,27 @@ function VisionRoomShell({
         </button>
       )}
 
-      <section className="stage" aria-label="softlab node_01 vision room">
-        <div className="scene-viewport">
+      <section className="stage" aria-label="softlab node_01 workspace">
+        <div
+          ref={viewportRef}
+          className="scene-viewport"
+          onPointerMove={e => {
+            if (e.pointerType === 'touch' || !showHotspots) return
+            const rect = viewportRef.current?.getBoundingClientRect()
+            if (!rect) return
+            setCursorPos({
+              x: e.clientX - rect.left,
+              y: e.clientY - rect.top,
+              boundsW: rect.width,
+              boundsH: rect.height,
+            })
+          }}
+          onMouseLeave={() => {
+            setHoveredObject(null)
+            setHotspotHoveredId(null)
+            setCursorPos(null)
+          }}
+        >
           {failed ? fallbackUI : (
             <SceneBoundary
               onFailure={err => {
@@ -242,18 +289,21 @@ function VisionRoomShell({
             >
               <Suspense fallback={null}>
                 <RoomScene
-                  visible={visible || revealPhase !== 'hidden'}
+                  visible={visible || revealStage !== 'hidden'}
                   paused={vision.expanded || Boolean(vision.activeWorkspace)}
-                  revealPhase={revealPhase}
+                  revealStage={revealStage}
+                  reconstructionRef={reconstructionRef}
                   view={view}
                   vision={vision}
                   commandRef={command}
-                  markerRef={markerRef}
-                  tooltipRef={tooltipRef}
-                  onMonitorHover={setMonitorHovered}
+                  activeHotspotId={activeHotspotId}
                   onHoverInteractive={setHoveredObject}
                   onSelectInteractive={handleSelectInteractive}
-                  onFocusMonitor={focusMonitor}
+                  onFocusMonitor={() => {
+                    setHoveredObject(null)
+                    setCursorPos(null)
+                    focusMonitor()
+                  }}
                   onZoom={setPercent}
                   onReady={markReady}
                   onArrive={arrive}
@@ -268,41 +318,14 @@ function VisionRoomShell({
               <span className="blink-cursor" aria-hidden="true">_</span>
             </div>
           )}
-          <div
-            ref={markerRef}
-            className={`marker ${showEnterComputer ? 'visible' : ''} ${monitorHovered || markerHovered ? 'is-hovered' : ''}`}
-            aria-hidden={!showEnterComputer}
-          >
-            <span className="marker-pin" aria-hidden="true" />
-            <span className="leader" aria-hidden="true" />
-            <button
-              type="button"
-              className="open-label"
-              onMouseEnter={() => setMarkerHovered(true)}
-              onMouseLeave={() => setMarkerHovered(false)}
-              onClick={() => {
-                setMarkerHovered(false)
-                setMonitorHovered(false)
-                vision.setExpanded(true)
-              }}
-              tabIndex={showEnterComputer ? 0 : -1}
-            >
-              <Monitor size={13} aria-hidden="true" />
-              <span>Enter Computer</span>
-            </button>
-          </div>
-          <div
-            ref={tooltipRef}
-            className={`object-tooltip ${hoveredMeta ? 'visible' : ''}`}
-            aria-hidden={!hoveredMeta}
-          >
-            {hoveredMeta && (
-              <>
-                <span className="object-tooltip-title">{hoveredMeta.name[lang]}</span>
-                <span className="object-tooltip-action">{hoveredMeta.tooltip[lang]}</span>
-              </>
-            )}
-          </div>
+          <RoomHotspots
+            lang={lang}
+            visible={showHotspots}
+            activeId={activeHotspotId}
+            cursorPos={hotspotHoveredId ? null : cursorPos}
+            onHoverChange={setHotspotHoveredId}
+            onActivate={handleSelectInteractive}
+          />
         </div>
       </section>
 
@@ -316,25 +339,33 @@ function VisionRoomShell({
       />
 
       <footer className="control-bar">
-        <div className="room-quick-actions">
+        <div className="room-quick-actions desktop-only-hud">
           {!failed && (
             <button
               type="button"
-              className="surface-btn text-btn cam-view-toggle"
+              className="ui-btn ui-btn--secondary cam-view-toggle"
               disabled={!ready}
               onClick={isFocused ? unfocusMonitor : focusMonitor}
             >
-              {isFocused ? <Minimize2 size={14} aria-hidden="true" /> : <Focus size={14} aria-hidden="true" />}
+              {isFocused ? <Minimize2 size={14} strokeWidth={1.75} aria-hidden="true" /> : <Focus size={14} strokeWidth={1.75} aria-hidden="true" />}
               <span>{isFocused ? t.room.returnToRoom : t.room.focusMonitor}</span>
             </button>
           )}
           <button
             type="button"
-            className="surface-btn text-btn desktop-only-studio"
+            className="ui-btn ui-btn--secondary"
             onClick={() => vision.setExpanded(true)}
           >
-            <Maximize2 size={14} aria-hidden="true" />
+            <Maximize2 size={14} strokeWidth={1.75} aria-hidden="true" />
             <span>{t.room.openStudio}</span>
+          </button>
+          <button
+            type="button"
+            className="ui-btn ui-btn--secondary"
+            onClick={() => vision.openWorkspace('cv_library')}
+          >
+            <BookOpen size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>{lang === 'vi' ? 'Thư viện CV' : 'Library'}</span>
           </button>
         </div>
 
@@ -350,8 +381,9 @@ function VisionRoomShell({
               disabled={!ready || !exploring || failed || percent <= 70}
               onClick={() => command.current?.('farther')}
             >
-              <Minus size={15} aria-hidden="true" />
+              <Minus size={14} strokeWidth={1.75} aria-hidden="true" />
             </button>
+            <span className="zoom-readout" aria-live="polite">{percent}%</span>
             <button
               type="button"
               className="tool"
@@ -360,18 +392,18 @@ function VisionRoomShell({
               disabled={!ready || !exploring || failed || percent >= 185}
               onClick={() => command.current?.('closer')}
             >
-              <Plus size={15} aria-hidden="true" />
+              <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
           <button
             type="button"
-            className="surface-btn icon-button"
+            className="ui-btn ui-btn--secondary ui-btn--icon"
             title={t.room.resetCamera}
             aria-label={t.room.resetCamera}
             disabled={!ready || !exploring || failed}
             onClick={() => command.current?.('reset')}
           >
-            <RotateCcw size={15} aria-hidden="true" />
+            <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       </footer>
@@ -384,7 +416,8 @@ function VisionRoomShell({
 
 interface VisionRoomProps {
   visible: boolean
-  revealPhase?: RoomRevealPhase
+  revealStage?: ReconstructionStage
+  reconstructionRef?: RefObject<ReconstructionProgressState>
   onSceneReady: () => void
   onSceneError: (msg: string) => void
   onExitToTerminal: () => void
@@ -392,7 +425,8 @@ interface VisionRoomProps {
 
 export function VisionRoom({
   visible,
-  revealPhase = 'active',
+  revealStage = 'active',
+  reconstructionRef,
   onSceneReady,
   onSceneError,
   onExitToTerminal,
@@ -409,7 +443,8 @@ export function VisionRoom({
     >
       <VisionRoomShell
         visible={visible}
-        revealPhase={revealPhase}
+        revealStage={revealStage}
+        reconstructionRef={reconstructionRef}
         view={view}
         setView={setView}
         onSceneReady={onSceneReady}

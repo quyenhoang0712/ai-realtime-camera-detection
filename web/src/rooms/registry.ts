@@ -27,12 +27,12 @@ export const ROOM_REGISTRY: readonly RoomNode[] = [
     code: '01',
     slug: 'workspace',
     aliases: ['workspace', 'vision', 'node_01', '01', '1', '01 / workspace', 'node_01 / vision'],
-    path: 'node_01 / vision',
+    path: 'node_01 / workspace',
     shortPath: '01 / workspace',
     displayLabel: '01 / workspace',
     description: {
-      en: 'Computer Vision & Spatial Studio',
-      vi: 'Không gian Thị giác Máy tính & 3D',
+      en: 'Interactive 3D Workspace',
+      vi: 'Không gian làm việc 3D',
     },
     status: 'active',
     statusLabel: {

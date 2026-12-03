@@ -1,15 +1,13 @@
 import * as T from 'three'
-import { Interior, iron, placement, walnut } from './interior'
+import { Interior, halfPi, iron, placement, walnut } from './interior'
 import { Model, picture, type V3 } from './geometry'
 import { texture } from './artwork'
-import { buildDeskLamp, buildLaptopSetup, buildNotebookAndPen, buildRetroClock, buildSpeakers } from './deskObjects'
+import { buildCoffeeMug, buildDeskLamp, buildLaptopSetup, buildNotebookAndPen, buildRetroClock, buildSpeakers } from './deskObjects'
 
-export const deskHeight = 0.99
-export const monitorPosition: V3 = [-1.03, 1.64, -2.18]
-export const monitorYaw = 0.07
-export const monitorScale = 0.75
-export const lampPosition: V3 = [-3.17, deskHeight, 0.27]
-export const barPosition: V3 = [-1.02, 2.024, -2.13]
+import {
+  deskHeight, monitorPosition, monitorYaw, monitorScale, secondaryPosition, secondaryYaw, lampPosition,
+  laptopFoot, laptopRise, laptopYaw, miniPosition, clockPosition, notebookPosition, coffeePosition, speakerLeft, speakerRight, offset,
+} from './workstationLayout'
 
 function terminalDisplay() {
   return texture(512, 288, (ctx, w, h) => {
@@ -48,21 +46,24 @@ export function workstation(scene: Interior) {
   scene.part('board', 'wood', walnut, [-1.49, 0.941, -2.185], [4.36, 0.098, 1.16])
   scene.part('board', 'wood', walnut, [-3.128, 0.941, -0.527], [1.085, 0.098, 2.156])
   scene.part('board', 'metal', iron, [-1.42, 0.82, -2.54], [4.18, 0.16, 0.14])
-  for (const [x, z, w, d] of [
-    [0.29, -2.22, 0.71, 0.91],
-    [-3.13, 0.16, 0.88, 0.63],
+  for (const [x, z, w, d, yaw] of [
+    [0.29, -2.22, 0.71, 0.91, 0],
+    [-3.13, 0.07, 0.88, 0.63, halfPi],
   ]) {
-    scene.part('board', 'wood', '#574435', [x, 0.086, z], [w - 0.1, 0.15, d - 0.1])
-    scene.part('board', 'wood', walnut, [x, 0.5, z], [w, 0.8, d])
+    const base = placement([x, 0, z], yaw)
+    scene.part('board', 'wood', '#574435', [0, 0.086, 0], [w - 0.1, 0.15, d - 0.1], undefined, base)
+    scene.part('board', 'wood', walnut, [0, 0.5, 0], [w, 0.8, d], undefined, base)
     for (let i = 0; i < 3; i++) {
       const y = 0.24 + i * 0.25
-      scene.part('board', 'wood', i === 2 ? '#a58563' : '#967556', [x, y, z + d / 2], [w - 0.055, 0.228, 0.047])
-      scene.part('board', 'metal', iron, [x, y + 0.058, z + d / 2 + 0.025], [w * 0.41, 0.019, 0.031])
+      scene.part('board', 'wood', i === 2 ? '#a58563' : '#967556', [0, y, d / 2], [w - 0.055, 0.228, 0.047], undefined, base)
+      scene.part('board', 'metal', iron, [0, y + 0.058, d / 2 + 0.025], [w * 0.41, 0.019, 0.031], undefined, base)
     }
   }
   scene.part('board', 'wood', walnut, [-3.56, 0.48, -2.22], [0.081, 0.88, 1.02])
-  scene.part('board', 'fabric', '#a99a80', [-1.04, 1.004, -1.98], [1.76, 0.023, 0.63])
-  scene.part('pillow', 'matte', '#c4b6a0', [-1.11, 1.045, -1.839], [0.87, 0.066, 0.311])
+  const keyboardX = monitorPosition[0], keyboardZ = -1.965
+  const matTop = deskHeight + 0.018
+  scene.part('board', 'fabric', '#a99a80', [keyboardX + 0.16, deskHeight + 0.009, keyboardZ], [1.82, 0.018, 0.56])
+  scene.part('pillow', 'matte', '#c4b6a0', [keyboardX, matTop + 0.033, keyboardZ], [0.87, 0.066, 0.311])
   const keyColors = ['#f2e6d1', '#e1d4be', '#ddd1ba', '#ad987a']
   for (let row = 0; row < 4; row++)
     for (let col = 0; col < 14; col++) {
@@ -72,59 +73,72 @@ export function workstation(scene: Interior) {
         'board',
         'matte',
         keyColors[col === 0 || col === 13 ? 3 : (row + col) % 3],
-        [-1.505 + col * 0.06 + (space ? 0.18 : 0), 1.086, -1.947 + row * 0.066],
+        [keyboardX - 0.39 + col * 0.06 + (space ? 0.18 : 0), matTop + 0.079, keyboardZ - 0.099 + row * 0.066],
         [space ? 0.414 : 0.052, 0.035, 0.052],
       )
     }
-  scene.part('pillow', 'matte', '#e8ddc9', [-0.431, 1.07, -1.845], [0.157, 0.108, 0.235], [-0.1, 0.09, 0])
-  scene.part('board', 'metal', '#938774', [-0.424, 1.123, -1.868], [0.012, 0.009, 0.046])
+  const mouseX = keyboardX + 0.62
+  scene.part('pillow', 'matte', '#e8ddc9', [mouseX, matTop + 0.054, keyboardZ], [0.157, 0.108, 0.235], [0, -0.035, 0])
+  scene.part('board', 'metal', '#938774', [mouseX, matTop + 0.107, keyboardZ - 0.026], [0.012, 0.009, 0.046])
 
-  function arm(x: number, z: number, offset: number) {
-    scene.part('board', 'metal', iron, [x, 0.986, z], [0.15, 0.077, 0.12])
-    scene.rod([x, 1.0, z], [x, 1.45, z], 0.052, iron)
-    scene.rod([x, 1.32, z], [x + offset, 1.47, z + 0.13], 0.05, iron)
-    scene.rod([x + offset, 1.47, z + 0.13], [x + 0.05, 1.64, -2.24], 0.052, iron)
+  for (const [position, yaw] of [[monitorPosition, monitorYaw], [secondaryPosition, secondaryYaw]] as const) {
+    const stand = placement([position[0], deskHeight, position[2]], yaw)
+    const mountY = position[1] - deskHeight
+    const caseBack = -0.0495 * monitorScale
+    scene.part('board', 'metal', iron, [0, 0.018, -0.13], [0.48, 0.036, 0.29], undefined, stand)
+    scene.part('board', 'metal', '#716f64', [0, mountY / 2, -0.11], [0.088, mountY, 0.073], undefined, stand)
+    scene.part('board', 'metal', iron, [0, mountY, (caseBack - 0.11) / 2],
+      [0.17, 0.14, 0.11 + caseBack + 0.006], undefined, stand)
   }
-  arm(-1.08, -2.53, 0.25)
-  arm(-2.36, -2.51, -0.15)
 
-  const secondary = placement([-2.36, 1.61, -2.21], 0.34)
-  scene.part('board', 'metal', iron, [0, 0, 0], [1.11, 0.653, 0.051], undefined, secondary, 'macbook')
   const map = terminalDisplay()
   const screen = new T.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#e7ecd8', emissiveIntensity: 0.43, roughness: 0.74 })
-  const screenMesh = new T.Mesh(new T.PlaneGeometry(1.073, 0.606), screen)
-  screenMesh.position.z = 0.028
-  screenMesh.applyMatrix4(secondary)
-  screenMesh.userData.interactiveId = 'macbook'
-  scene.root.add(screenMesh)
+  const secondary = displayHousing(screen, secondaryPosition, secondaryYaw)
+  secondary.userData.interactiveId = 'macbook'
+  scene.root.add(secondary)
 
-  scene.part('pillow', 'metal', '#b4b2a8', [0.235, 1.049, -1.99], [0.44, 0.115, 0.416], undefined, undefined, 'compute_node')
-  scene.part('board', 'matte', '#494b43', [0.235, 1.098, -1.99], [0.066, 0.006, 0.068], undefined, undefined, 'compute_node')
-  scene.part('block', 'matte', '#393935', [0.197, 1.038, -1.782], [0.106, 0.016, 0.005], undefined, undefined, 'compute_node')
+  const mini = placement(miniPosition)
+  scene.part('board', 'matte', iron, [0, 0.008, 0], [0.255, 0.016, 0.255], undefined, mini, 'compute_node')
+  scene.part('board', 'metal', '#bcbdb6', [0, 0.065, 0], [0.304, 0.102, 0.304], undefined, mini, 'compute_node')
+  for (const x of [-0.068, -0.018]) {
+    scene.part('block', 'matte', '#343a35', [x, 0.060, 0.152], [0.031, 0.010, 0.002], undefined, mini, 'compute_node')
+  }
+  scene.part('ball', 'matte', '#efebdc', [0.104, 0.060, 0.153], [0.006, 0.006, 0.002], undefined, mini, 'compute_node')
 
-  const { laptop, laptopDisplay } = buildLaptopSetup([-3.11, deskHeight, -0.66], 1.12)
-  laptop.scale.setScalar(1.09)
-  const { lampGroup, bulbMat } = buildDeskLamp(lampPosition, 1.18)
-  const { clockGroup, clockFace } = buildRetroClock([-0.026, deskHeight, -1.719], 0.2)
+  const riser = placement(laptopFoot, laptopYaw)
+  scene.part('board', 'metal', '#999d97', [0, 0.011, 0], [0.41, 0.022, 0.32], undefined, riser, 'macbook')
+  for (const x of [-0.17, 0.17]) {
+    scene.rod([x, 0.019, 0.11], [x, laptopRise - 0.017, -0.09], 0.032, '#90958e', riser)
+    scene.part('board', 'metal', '#bdbeb8', [x, laptopRise - 0.013, 0], [0.065, 0.026, 0.34], undefined, riser, 'macbook')
+  }
+  const { laptop, laptopDisplay } = buildLaptopSetup(offset(laptopFoot, 0, laptopRise, 0), laptopYaw)
+  const { lampGroup, bulbMat } = buildDeskLamp(lampPosition, 0.85)
+  const { clockGroup, clockFace } = buildRetroClock(clockPosition, 0)
   const speakers = buildSpeakers([
-    { pos: [-0.002, deskHeight, -2.47], rotY: -0.16, volumeKnob: true },
-    { pos: [-3.22, deskHeight, -1.48], rotY: 0.64, volumeKnob: false },
+    { pos: speakerRight, rotY: -0.21, volumeKnob: true },
+    { pos: speakerLeft, rotY: 0.21, volumeKnob: false },
   ])
-  const notebook = buildNotebookAndPen([-2.866, deskHeight, 0.27], 0.93)
-  scene.root.add(laptop, lampGroup, clockGroup, speakers, notebook)
-  return { laptopDisplay, lampBulb: bulbMat, clockFace, secondaryDisplay: screen }
+  const notebook = buildNotebookAndPen(notebookPosition, 1.03)
+  const { cupGroup, steamGroup } = buildCoffeeMug(coffeePosition, -0.35)
+  scene.root.add(cupGroup, laptop, lampGroup, clockGroup, speakers, notebook)
+  return { steamGroup, laptopDisplay, lampBulb: bulbMat, clockFace, secondaryDisplay: screen }
 }
 
-export function makeMonitor() {
+function displayHousing(display: T.Material, at: V3, yaw: number) {
   const m = new Model()
   m.box([0, 0, -0.01], [1.71, 0.963, 0.079], '#9c9c90', 0.037, undefined, 'metal')
   m.box([0, 0, 0.033], [1.684, 0.938, 0.021], '#303630', 0.01)
-  const display = new T.MeshStandardMaterial({ color: '#222822', emissive: '#424a3c', roughness: 0.65 })
   picture(m.group, [1.61, 0.86], [0, 0, 0.045], [0, 0, 0], display)
   const monitor = m.finish()
-  monitor.position.set(...monitorPosition)
+  monitor.position.set(...at)
   monitor.scale.setScalar(monitorScale)
-  monitor.rotation.y = monitorYaw
+  monitor.rotation.y = yaw
+  return monitor
+}
+
+export function makeMonitor() {
+  const display = new T.MeshStandardMaterial({ color: '#222822', emissive: '#424a3c', roughness: 0.65 })
+  const monitor = displayHousing(display, monitorPosition, monitorYaw)
   monitor.userData.interactiveId = 'main_computer'
 
   const bar = new Model()

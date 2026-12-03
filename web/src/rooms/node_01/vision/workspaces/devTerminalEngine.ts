@@ -71,12 +71,12 @@ export function executeDevCommand(
       break
     case 'about':
       out = [
-        { kind: 'accent', text: 'softlab — node_01 / vision' },
+        { kind: 'accent', text: 'softlab — node_01 / workspace' },
         {
           kind: 'out',
           text: vi
-            ? 'Không gian nghiên cứu thị giác máy tính theo phong cách Warm Minimalism × Retro Hacker Terminal × Japandi.'
-            : 'Interactive computer vision workspace built in Warm Minimalism × Retro Hacker Terminal × Japandi aesthetics.',
+            ? 'Không gian làm việc 3D tương tác mang phong cách Warm Minimalism × Retro Hacker Terminal × Japandi.'
+            : 'Interactive 3D workspace built in Warm Minimalism × Retro Hacker Terminal × Japandi aesthetics.',
         },
         { kind: 'muted', text: 'crafted by casablanca.' },
       ]
@@ -142,7 +142,7 @@ export function executeDevCommand(
       out = [{ kind: 'out', text: now.toLocaleString(vi ? 'vi-VN' : 'en-US', { dateStyle: 'full', timeStyle: 'medium' }) }]
       break
     case 'whoami':
-      out = [{ kind: 'out', text: 'guest@softlab (node_01/vision)' }]
+      out = [{ kind: 'out', text: 'guest@softlab (node_01/workspace)' }]
       break
     default:
       out = [

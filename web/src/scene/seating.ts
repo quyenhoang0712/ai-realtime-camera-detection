@@ -1,9 +1,11 @@
 import * as T from 'three'
 import { Interior, brass, halfPi, iron, ivory, oak, placement, walnut } from './interior'
 
+import { chairPosition } from './workstationLayout'
+
 export function taskChair(scene: Interior) {
   // Local +Z faces away from the desk, exposing the lumbar frame from the aisle.
-  const base = placement([-0.86, 0.025, -0.5], -0.25)
+  const base = placement(chairPosition)
   for (let i = 0; i < 5; i++) {
     const a = i * Math.PI * 0.4
     const x = Math.sin(a),

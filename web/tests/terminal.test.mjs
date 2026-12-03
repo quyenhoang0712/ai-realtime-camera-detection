@@ -5,13 +5,13 @@ import { build } from 'esbuild'
 const { outputFiles } = await build({
   stdin: {
     contents: `
+      export * as T from 'three';
       export * from './src/terminal/commands';
       export * from './src/rooms/registry';
       export * from './src/transition/types';
-      export * from './src/transition/ErrorFlood';
-      export * from './src/transition/GlitchEffect';
-      export * from './src/transition/PhysicsCollapse';
-      export * from './src/transition/AdaptiveQuality';
+      export * from './src/transition/ConnectionSequence';
+      export * from './src/rooms/node_01/vision/hotspotProjection';
+      export * from './src/scene/SpatialReconstruction';
     `,
     resolveDir: process.cwd(),
   },
@@ -21,6 +21,7 @@ const { outputFiles } = await build({
 })
 
 const {
+  T,
   runTerminalCommand,
   autocompleteCommand,
   getInlineSuggestion,
@@ -32,13 +33,13 @@ const {
   isTerminalVisiblePhase,
   isSceneMountedPhase,
   phaseAtElapsedMs,
-  computeFloodLineCount,
-  generateOverloadLogs,
-  computeAcceleratedFloodVisibleCount,
-  corruptLineText,
-  computeGlitchFrame,
-  VoxelCollapseSimulation,
-  computeAdaptiveQuality,
+  toReconstructionStage,
+  computeRealConnectionProgress,
+  getConnectionSequenceLines,
+  resolveAnnotationPlacement,
+  resolveMarkerOverlaps,
+  isAnchorOccluded,
+  SpatialReconstructionController,
 } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 
 test('room registry exposes active node_01 / workspace and offline node_02 / personal', () => {
@@ -139,76 +140,114 @@ test('terminal autocomplete and inline suggestion complete commands, languages, 
   assert.equal(getInlineSuggestion('join'), 'room')
 })
 
-test('transition state machine maps timeline phases and visibility cleanly', () => {
+test('spatial reconstruction state machine maps phases, real loading progress, and bilingual sequence lines', () => {
   assert.equal(isTransitionRunning('idle'), false)
   assert.equal(isTransitionRunning('connecting'), true)
-  assert.equal(isTransitionRunning('overload'), true)
-  assert.equal(isTransitionRunning('glitch'), true)
-  assert.equal(isTransitionRunning('collapse'), true)
-  assert.equal(isTransitionRunning('reveal'), true)
+  assert.equal(isTransitionRunning('wireframe'), true)
+  assert.equal(isTransitionRunning('materials'), true)
+  assert.equal(isTransitionRunning('lighting'), true)
   assert.equal(isTransitionRunning('completed'), false)
 
   assert.equal(isTerminalVisiblePhase('idle'), true)
   assert.equal(isSceneMountedPhase('connecting'), true)
   assert.equal(isSceneMountedPhase('idle'), false)
 
-  assert.equal(phaseAtElapsedMs(100), 'connecting')
-  assert.equal(phaseAtElapsedMs(900), 'overload')
-  assert.equal(phaseAtElapsedMs(2000), 'glitch')
-  assert.equal(phaseAtElapsedMs(3000), 'collapse')
-  assert.equal(phaseAtElapsedMs(4300), 'reveal')
-  assert.equal(phaseAtElapsedMs(5000), 'completed')
+  assert.equal(phaseAtElapsedMs(150), 'connecting')
+  assert.equal(phaseAtElapsedMs(900), 'wireframe')
+  assert.equal(phaseAtElapsedMs(1600), 'materials')
+  assert.equal(phaseAtElapsedMs(2300), 'lighting')
+  assert.equal(phaseAtElapsedMs(3000), 'completed')
+
+  assert.equal(toReconstructionStage('connecting'), 'hidden')
+  assert.equal(toReconstructionStage('wireframe'), 'wireframe')
+  assert.equal(toReconstructionStage('materials'), 'materials')
+  assert.equal(toReconstructionStage('lighting'), 'lighting')
+  assert.equal(toReconstructionStage('completed'), 'active')
+
+  // Real readiness gating: connecting never reports 100% before sceneReady
+  assert.ok(computeRealConnectionProgress({ phase: 'connecting', chunkLoaded: false, sceneReady: false, elapsedMs: 650 }) <= 30)
+  assert.ok(computeRealConnectionProgress({ phase: 'connecting', chunkLoaded: true, sceneReady: false, elapsedMs: 650 }) <= 50)
+  assert.equal(computeRealConnectionProgress({ phase: 'completed', chunkLoaded: true, sceneReady: true, elapsedMs: 2800 }), 100)
+
+  const room = getRoom('node_01')
+  const enLines = getConnectionSequenceLines(room, 'en', true, true, 'lighting', 2400)
+  const viLines = getConnectionSequenceLines(room, 'vi', true, true, 'lighting', 2400)
+  assert.ok(enLines.some(l => l.text.includes('spatial environment ready')))
+  assert.ok(viLines.some(l => l.text.includes('sẵn sàng')))
 })
 
-test('error flood and glitch helpers scale line budgets and corrupt text deterministically', () => {
-  const desktopCount = computeFloodLineCount({
-    viewportHeight: 900,
-    terminalBodyHeight: 440,
-    fontSizePx: 14,
-    lineHeightPx: 21,
-    isMobile: false,
-  })
-  assert.ok(desktopCount >= 36 && desktopCount <= 100)
+test('hotspot projection resolves edge alignment, overlap suppression, and opaque vs glass occlusion', () => {
+  assert.equal(resolveAnnotationPlacement(600, 300, 1280, 800), 'top')
+  assert.equal(resolveAnnotationPlacement(600, 40, 1280, 800), 'bottom')
+  assert.equal(resolveAnnotationPlacement(1220, 300, 1280, 800), 'left')
+  assert.equal(resolveAnnotationPlacement(60, 300, 1280, 800), 'right')
 
-  const logs = generateOverloadLogs(desktopCount, 'en')
-  assert.equal(logs.length, desktopCount)
-  assert.equal(logs[logs.length - 1].level, 'fatal')
-  assert.ok(computeAcceleratedFloodVisibleCount(0.5, logs.length) < computeAcceleratedFloodVisibleCount(0.95, logs.length))
+  const kept = resolveMarkerOverlaps(
+    [
+      { id: 'main_computer', x: 100, y: 100, priority: 100, emphasized: false },
+      { id: 'clock', x: 108, y: 105, priority: 60, emphasized: false },
+      { id: 'bookshelf', x: 300, y: 200, priority: 90, emphasized: false },
+    ],
+    28,
+  )
+  assert.equal(kept.has('main_computer'), true)
+  assert.equal(kept.has('clock'), false)
+  assert.equal(kept.has('bookshelf'), true)
 
-  const glitched = corruptLineText('terminal boundary corrupted', 0.8, 3, 2)
-  assert.equal(glitched.length, 'terminal boundary corrupted'.length)
-  const frame = computeGlitchFrame(0.6, 5)
-  assert.ok(typeof frame.jitterX === 'number' && typeof frame.chromaPx === 'number')
+  // Occlusion check: glass mesh does NOT block, opaque mesh DOES block
+  const camera = new T.OrthographicCamera(-5, 5, 5, -5, 0.1, 40)
+  camera.position.set(0, 0, 10)
+  camera.lookAt(0, 0, 0)
+  camera.updateMatrixWorld()
+
+  const raycaster = new T.Raycaster()
+  const anchor = new T.Vector3(0, 0, 0)
+
+  const glassMesh = new T.Mesh(
+    new T.BoxGeometry(2, 2, 0.1),
+    new T.MeshPhysicalMaterial({ transparent: true, opacity: 0.2, transmission: 0.8 }),
+  )
+  glassMesh.position.set(0, 0, 3)
+  glassMesh.updateMatrixWorld()
+  assert.equal(isAnchorOccluded(raycaster, camera, anchor, 'bookshelf', [glassMesh]), false)
+
+  const opaqueWall = new T.Mesh(
+    new T.BoxGeometry(2, 2, 0.2),
+    new T.MeshStandardMaterial({ color: '#44382c' }),
+  )
+  opaqueWall.position.set(0, 0, 3)
+  opaqueWall.updateMatrixWorld()
+  assert.equal(isAnchorOccluded(raycaster, camera, anchor, 'bookshelf', [opaqueWall]), true)
 })
 
-test('voxel collapse physics releases bottom-up, simulates gravity and bounces, and clears debris', () => {
-  const quality = computeAdaptiveQuality(760, 520)
-  assert.ok(quality.voxelCount >= 200)
+test('SpatialReconstructionController temporarily applies clay materials and restores originals cleanly', () => {
+  const scene = new T.Scene()
+  const room = new T.Group()
+  const monitor = new T.Group()
 
-  const sim = new VoxelCollapseSimulation({
-    cols: 12,
-    rows: 10,
-    worldCenterX: 0,
-    worldCenterY: 0,
-    worldW: 4,
-    worldH: 3,
-    frontZ: 0,
-    cellW: 4 / 12,
-    cellH: 3 / 10,
-    cellD: 0.25,
-    floorY: -3.2,
-    durationSec: 2.2,
-  })
+  const walnutMat = new T.MeshStandardMaterial({ color: '#594438' })
+  const wallMat = new T.MeshStandardMaterial({ color: '#E8DECE' })
+  const desk = new T.Mesh(new T.BoxGeometry(2, 0.1, 1), walnutMat)
+  desk.position.set(0, 0.8, 0)
+  const wall = new T.Mesh(new T.BoxGeometry(4, 3, 0.2), wallMat)
+  wall.position.set(0, 1.5, -2)
+  room.add(desk, wall)
+  scene.add(room, monitor)
 
-  // Bottom row releases before top row
-  const topRelease = sim.releaseAt[0]
-  const bottomRelease = sim.releaseAt[(10 - 1) * 12]
-  assert.ok(bottomRelease <= topRelease)
+  const ctrl = new SpatialReconstructionController(scene, room, monitor, false)
+  const wf = ctrl.update('wireframe', 0.6)
+  assert.notEqual(desk.material, walnutMat)
+  assert.equal(wf.screenOpacity, 0)
 
-  let remaining = sim.count
-  for (let i = 0; i < 150; i++) {
-    remaining = sim.step(1 / 60)
-  }
-  assert.ok(remaining < sim.count)
-  assert.ok(getRoom('node_01').status === 'active')
+  const matMid = ctrl.update('materials', 0.5)
+  assert.ok(matMid.lightScale > 0.38)
+
+  const done = ctrl.update('lighting', 1.0)
+  assert.equal(desk.material, walnutMat)
+  assert.equal(wall.material, wallMat)
+  assert.equal(done.screenOpacity, 1)
+
+  ctrl.dispose()
+  assert.equal(desk.material, walnutMat)
+  assert.equal(wall.material, wallMat)
 })

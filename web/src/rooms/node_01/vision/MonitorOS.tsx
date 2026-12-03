@@ -39,7 +39,7 @@ function MonitorContent({
       onMouseLeave={() => onHoverChange?.(false)}
     >
       <header className="os-header">
-        <span className="os-title">&gt;_ softlab / vision</span>
+        <span className="os-title">&gt;_ softlab / vision studio</span>
         <div className="os-head-actions">
           <button
             type="button"
@@ -64,7 +64,7 @@ function MonitorContent({
         </div>
       </header>
 
-      <div className="os-tablist" role="tablist" aria-label="Vision workspace sections">
+      <div className="os-tablist" role="tablist" aria-label="Vision Studio sections">
         {TAB_IDS.map((tabId, index) => {
           const selected = activeTab === tabId
           return (

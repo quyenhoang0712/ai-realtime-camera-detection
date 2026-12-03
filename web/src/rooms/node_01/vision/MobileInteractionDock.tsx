@@ -140,7 +140,7 @@ export function MobileInteractionDock({
           className={`dock-track ${canLeft ? 'fade-left' : ''} ${canRight ? 'fade-right' : ''}`}
           onScroll={syncScrollIndicators}
         >
-          {items.map(item => {
+          {items.map((item, idx) => {
             const active =
               (item.kind === 'studio' && vision.expanded) ||
               (item.kind === 'focus' && isFocused) ||
@@ -151,20 +151,24 @@ export function MobileInteractionDock({
               ? (lang === 'vi' ? 'Về phòng 3D' : 'Return Room')
               : item.label[lang]
 
+            const isFirstObject = item.kind === 'object' && (idx === 0 || items[idx - 1]?.kind !== 'object')
+
             return (
-              <button
-                key={item.key}
-                type="button"
-                className={`dock-card ${item.kind === 'studio' ? 'is-primary' : ''} ${active ? 'is-active' : ''}`}
-                aria-pressed={active}
-                disabled={disabled}
-                onClick={() => handleActivate(item)}
-              >
-                <span className="dock-card-icon">
-                  <DockIcon name={item.icon} />
-                </span>
-                <span className="dock-card-label">{text}</span>
-              </button>
+              <div key={item.key} className="dock-item-slot">
+                {isFirstObject && <span className="dock-divider" aria-hidden="true" />}
+                <button
+                  type="button"
+                  className={`dock-card ${item.kind === 'studio' ? 'is-primary' : ''} ${active ? 'is-active' : ''}`}
+                  aria-pressed={active}
+                  disabled={disabled}
+                  onClick={() => handleActivate(item)}
+                >
+                  <span className="dock-card-icon">
+                    <DockIcon name={item.icon} />
+                  </span>
+                  <span className="dock-card-label">{text}</span>
+                </button>
+              </div>
             )
           })}
         </div>
