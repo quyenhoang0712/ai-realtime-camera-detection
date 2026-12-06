@@ -10,4 +10,4 @@ web/dist/
 web/public/hand-vision/
 .env*
 artifacts/
-scripts/
+/scripts/
