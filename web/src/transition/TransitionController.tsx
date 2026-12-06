@@ -1,3 +1,5 @@
+import { usePublicControls, workspaceAvailable } from '../config/publicControls'
+import { track } from '../analytics/events'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { FastForward } from 'lucide-react'
 import { SYSTEM_CONFIG } from '../config/system'
@@ -35,6 +37,7 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
   const { lang, t } = useI18n()
 
   const [phase, setPhase] = useState<TransitionPhase>('idle')
+  const online = workspaceAvailable(usePublicControls())
   const [activeRoom, setActiveRoom] = useState<RoomId | null>(null)
   const [selectingRoom, setSelectingRoom] = useState(false)
   const [hasBooted, setHasBooted] = useState(false)
@@ -64,6 +67,19 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
     [],
   )
 
+  const attemptAt = useRef(0)
+  const enteredAt = useRef(0)
+  useEffect(() => {
+    if (phase === 'completed' && activeRoom && !enteredAt.current) {
+      enteredAt.current=performance.now()
+      track('transition_completed',activeRoom,enteredAt.current-attemptAt.current)
+      track('room_entered',activeRoom)
+    }
+    if (phase === 'failed' && activeRoom) {
+      track('transition_failed',activeRoom)
+      track('room_load_failed')
+    }
+  },[phase,activeRoom])
   const stopTimeline = useCallback(() => {
     if (rafRef.current) {
       window.cancelAnimationFrame(rafRef.current)
@@ -97,11 +113,13 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
   }, [])
 
   const handleBootComplete = useCallback(() => {
+    track('terminal_ready')
     setHasBooted(true)
   }, [])
 
   const handleOpenSelector = useCallback(() => {
     if (phaseRef.current === 'idle') {
+      track('room_selector_open')
       setSelectingRoom(true)
     }
   }, [])
@@ -122,6 +140,10 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
   }, [stopTimeline])
 
   const preloadRoom = useCallback((roomId: RoomId) => {
+    track('room_enter_requested',roomId)
+    track('transition_started',roomId)
+    attemptAt.current=performance.now()
+    enteredAt.current=0
     void preloadRoomResources(roomId)
       .then(() => {
         setChunkLoaded(true)
@@ -133,7 +155,7 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
 
   const startRoomEntry = useCallback(
     (roomId: RoomId) => {
-      if (isTransitionRunning(phaseRef.current) || !canRenderRoom(roomId)) return
+      if (!online || isTransitionRunning(phaseRef.current) || !canRenderRoom(roomId)) return
       setHasBooted(true)
       setSelectingRoom(false)
       setActiveRoom(roomId)
@@ -148,11 +170,12 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
 
       setPhase('connecting')
     },
-    [prefersReduced, resetTransitionState, preloadRoom],
+    [online, prefersReduced, resetTransitionState, preloadRoom],
   )
 
   const handleSkipTransition = useCallback(() => {
     if (!isTransitionRunning(phaseRef.current)) return
+    if (!skippedRef.current && activeRoomRef.current) track('transition_skipped',activeRoomRef.current)
     skippedRef.current = true
     stopTimeline()
     softlabSound.stopAll()
@@ -174,7 +197,7 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
 
   const handleRetryEnter = useCallback(() => {
     const room = activeRoomRef.current
-    if (!room || !canRenderRoom(room)) return
+    if (!online || !room || !canRenderRoom(room)) return
     resetTransitionState()
     setLoadAttempt(n => n + 1)
     preloadRoom(room)
@@ -184,15 +207,21 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
     } else {
       setPhase('connecting')
     }
-  }, [resetTransitionState, preloadRoom, prefersReduced])
+  }, [online, resetTransitionState, preloadRoom, prefersReduced])
 
   const handleExitToTerminal = useCallback(() => {
+    if (enteredAt.current && activeRoomRef.current) track('room_exited',activeRoomRef.current,performance.now()-enteredAt.current)
+    enteredAt.current=0
     resetTransitionState()
     softlabSound.stopAll()
     setActiveRoom(null)
     setSelectingRoom(false)
     setPhase('idle')
   }, [resetTransitionState])
+
+  useEffect(() => {
+    if (activeRoom && !online) handleExitToTerminal()
+  }, [activeRoom, online, handleExitToTerminal])
 
   const timelineArmed = Boolean(activeRoom) && isTransitionRunning(phase) && !prefersReduced && !skippedRef.current
 

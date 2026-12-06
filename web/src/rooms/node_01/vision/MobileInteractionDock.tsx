@@ -1,3 +1,5 @@
+import { usePublicControls, toolAvailable } from '../../../config/publicControls'
+import { track } from '../../../analytics/events'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
@@ -77,7 +79,8 @@ export function MobileInteractionDock({
   const [canLeft, setCanLeft] = useState(false)
   const [canRight, setCanRight] = useState(true)
 
-  const items = useMemo(buildMobileDockItems, [])
+  const { controls } = usePublicControls()
+  const items = useMemo(() => buildMobileDockItems().filter(item => item.kind === 'focus' || toolAvailable(controls, item.workspace)), [controls])
 
   const syncScrollIndicators = useCallback(() => {
     const el = trackRef.current
@@ -102,6 +105,7 @@ export function MobileInteractionDock({
   }
 
   const handleActivate = (item: DockItem) => {
+    track('mobile_dock_used',item.kind==='focus'?'focus':item.workspace)
     if (item.kind === 'studio') {
       onOpenStudio()
       return

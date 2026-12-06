@@ -1,0 +1,306 @@
+.admin-terminal {
+  --admin-accent: var(--accent);
+  --admin-bg: var(--bg);
+  --admin-border: var(--border);
+  --admin-border-strong: var(--border-strong);
+  --admin-cream: var(--cream);
+  --admin-espresso: var(--espresso);
+  --admin-mocha: var(--mocha);
+  --admin-sage: var(--sage);
+  --admin-sand: var(--sand);
+  --admin-surface: var(--surface);
+  --admin-surface-active: var(--surface-active);
+  --admin-surface-elevated: var(--surface-elevated);
+  --admin-surface-hover: var(--surface-hover);
+  --admin-text-secondary: var(--text-secondary);
+}
+.admin-terminal .terminal-shell {
+  transition: width 260ms var(--ease-out);
+  max-height: 100%;
+  min-height: 0;
+}
+.admin-terminal .terminal-window {
+  min-height: 0;
+  max-height: 100%;
+  overflow: auto;
+}
+.admin-terminal .terminal-chrome {
+  flex: none;
+  position: sticky;
+  top: 0;
+  z-index: 6;
+}
+.admin-terminal .terminal-body {
+  height: auto;
+  min-height: 0;
+  max-height: 115px;
+  flex: none;
+  padding-bottom: 0;
+  overflow: hidden;
+}
+.admin-terminal .terminal-body[hidden] {
+  display: none;
+}
+.admin-terminal.has-root .terminal-shell {
+  width: min(1460px, 100%);
+  height: min(100%, 1010px);
+}
+.admin-terminal.has-root .terminal-window {
+  height: 100%;
+  overflow: hidden;
+}
+.admin-gate,
+.admin-pending,
+.admin-auth {
+  padding: 18px clamp(17px, 4vw, 34px) 24px;
+  color: var(--cream);
+  font-family: var(--font-mono);
+}
+.admin-gate {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--sage);
+  min-height: 180px;
+}
+.admin-gate code {
+  color: var(--cream);
+}
+.admin-auth-command {
+  color: var(--sage);
+  font-size: 0.83rem;
+}
+.admin-auth h1 {
+  font: normal clamp(26px, 4vw, 37px) / 1.12 var(--font-terminal);
+  margin: 16px 0 5px;
+}
+.admin-auth p {
+  margin: 5px 0;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+.admin-auth form {
+  display: grid;
+  gap: 12px;
+  max-width: 400px;
+  margin: 18px 0 12px;
+}
+.admin-auth label {
+  display: grid;
+  gap: 5px;
+  color: var(--sand);
+  font-size: 0.8rem;
+}
+.admin-auth input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--espresso);
+  padding: 10px;
+  color: var(--cream);
+  font: inherit;
+}
+.admin-auth button,
+.root-console button {
+  cursor: pointer;
+}
+.admin-auth .primary {
+  background: var(--sage);
+  color: var(--espresso-deep);
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+  width: fit-content;
+  padding: 8px 18px;
+  border-radius: 5px;
+}
+.admin-auth .admin-cancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--mocha);
+  background: transparent;
+  border: 0;
+  padding: 5px 0;
+}
+.admin-auth .alert {
+  color: var(--error);
+}
+.admin-terminal .ac.shell {
+  position: relative;
+  isolation: isolate;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns: 183px minmax(0, 1fr);
+  overflow: hidden;
+  font-family: var(--font-sans);
+}
+.admin-terminal .ac aside {
+  height: 100%;
+  position: relative;
+  min-height: 0;
+  padding: 12px 9px 8px;
+  border-radius: 0;
+}
+.admin-terminal .ac nav {
+  min-height: 0;
+  flex: 1;
+}
+.admin-terminal .admin-host {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 12px var(--font-mono);
+  color: var(--sage);
+}
+.admin-terminal .side-brand {
+  padding: 6px 10px 7px;
+}
+.admin-terminal .ac main {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.admin-terminal .ac header {
+  height: 38px;
+  font: 11px var(--font-mono);
+}
+.admin-terminal .ac article {
+  padding: 20px clamp(13px, 2.3vw, 34px) 24px;
+}
+.admin-terminal .ac h1 {
+  font: normal clamp(28px, 3.4vw, 40px) / 1 var(--font-terminal);
+  letter-spacing: 0;
+}
+.admin-terminal .ac nav h3,
+.admin-terminal .ac small,
+.admin-terminal .ac .env,
+.admin-terminal .ac .dates,
+.admin-terminal th,
+.admin-terminal .kv-list dd {
+  font-family: var(--font-mono);
+}
+.admin-terminal .ac nav h3 {
+  margin-top: 11px;
+}
+.admin-terminal .ac nav a,
+.admin-terminal .ac footer button {
+  padding: 5px 10px;
+}
+.admin-terminal .ac .panel,
+.admin-terminal .ac .metrics section {
+  border-radius: 6px;
+}
+.admin-terminal .ac .metrics strong {
+  font-variant-numeric: tabular-nums;
+}
+.root-console {
+  flex: none;
+  position: relative;
+  z-index: 2;
+  background: var(--espresso-deep);
+  color: var(--sage);
+  border-top: 1px solid var(--border);
+  font: 13px/1.5 var(--font-mono);
+  padding: 7px 15px;
+}
+.root-console form {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.root-console label {
+  white-space: nowrap;
+}
+.root-console input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: var(--cream);
+  font: inherit;
+  border: 0;
+  outline: 0;
+  padding: 5px 2px;
+}
+.root-console input:focus-visible {
+  box-shadow: inset 0 -1px var(--sage);
+}
+.root-console button {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--sand);
+  display: grid;
+  place-items: center;
+  padding: 6px;
+}
+.root-output {
+  max-height: 72px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--mocha);
+  font-size: 11px;
+}
+@media (max-width: 680px) {
+  .admin-terminal.has-root {
+    padding: 0;
+  }
+  .admin-terminal.has-root .terminal-shell,
+  .admin-terminal.has-root .terminal-window {
+    height: 100%;
+    border-radius: 0;
+  }
+  .admin-terminal .ac.shell {
+    display: block;
+  }
+  .admin-terminal .ac aside {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(232px, 82%);
+    z-index: 5;
+  }
+  .admin-terminal .ac .scrim {
+    position: absolute;
+  }
+  .admin-terminal .ac .side-brand {
+    display: flex;
+  }
+  .admin-terminal .terminal-body {
+    max-height: 72px;
+  }
+  .admin-terminal .ac .page-head {
+    margin-bottom: 14px;
+  }
+  .root-console {
+    padding: 6px 10px max(6px, env(safe-area-inset-bottom));
+    font-size: 12px;
+  }
+  .root-console input,
+  .admin-auth input {
+    font-size: 16px;
+  }
+  .root-output {
+    max-height: 50px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-terminal .terminal-shell {
+    transition: none;
+  }
+}
+.system-log td {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.ac .management { margin-block: 1rem; max-width: 54rem; }
+.ac .management > * + *, .ac .management form > * + * { margin-top: 1rem; }
+.ac .management .control-toggle { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-block: .65rem; border-bottom: 1px solid var(--border); }
+.ac .control-toggle input { width: 1.15rem; height: 1.15rem; accent-color: var(--sage); }
+.ac .control-text-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .8rem; padding: .7rem; border: 1px solid var(--border); }
+.ac .control-text-pair legend { padding-inline: .35rem; }
+.ac .control-text-pair textarea { display: block; box-sizing: border-box; width: 100%; margin-top: .35rem; padding: .65rem; background: var(--surface); color: inherit; border: 1px solid var(--border); font: inherit; resize: vertical; }

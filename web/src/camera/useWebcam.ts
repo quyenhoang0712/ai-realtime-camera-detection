@@ -1,3 +1,4 @@
+import { track as recordEvent } from '../analytics/events.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dictionary } from '../i18n'
 
@@ -31,7 +32,7 @@ function classifyError(error: unknown): { kind: CameraErrorKind; errorKey: Camer
   return { kind: inApp ? 'inapp' : 'unknown', errorKey: inApp ? 'inAppUnsupported' : 'unknown' }
 }
 
-export function useWebcam() {
+export function useWebcam(enabled = true) {
   const [state, setState] = useState<CameraState>({ status: 'standby' })
   const [facing, setFacing] = useState<FacingMode>('user')
   const [canSwitchCamera, setCanSwitchCamera] = useState(false)
@@ -52,6 +53,7 @@ export function useWebcam() {
 
   const release = useCallback(() => {
     generation.current++
+    if (active.current) recordEvent('camera_stopped')
     active.current?.getTracks().forEach(track => {
       track.onended = null
       track.stop()
@@ -64,10 +66,14 @@ export function useWebcam() {
     setState({ status: 'standby' })
   }, [release])
 
+  useEffect(() => { if (!enabled) stop() }, [enabled, stop])
+
   const startWithFacing = useCallback(async (targetFacing: FacingMode) => {
     release()
+    if (!enabled) return
     const request = generation.current
     if (!navigator.mediaDevices?.getUserMedia) {
+      recordEvent('camera_error')
       const inApp = detectInAppBrowser()
       setState({
         status: 'error',
@@ -95,10 +101,13 @@ export function useWebcam() {
         stream.getTracks().forEach(track => track.stop())
         return
       }
+      recordEvent('camera_permission_granted')
+      recordEvent('camera_started')
       active.current = stream
       setFacing(targetFacing)
       stream.getVideoTracks().forEach(track => {
         track.onended = () => {
+          recordEvent('camera_error')
           release()
           setState({ status: 'error', kind: 'unavailable', errorKey: 'ended' })
         }
@@ -107,11 +116,13 @@ export function useWebcam() {
       setState({ status: 'live', stream, facing: targetFacing })
     } catch (error) {
       if (generation.current === request) {
+        recordEvent('camera_error')
+        if (error instanceof DOMException && ['NotAllowedError','SecurityError'].includes(error.name)) recordEvent('camera_permission_denied')
         const info = classifyError(error)
         setState({ status: 'error', ...info })
       }
     }
-  }, [release, refreshDevices])
+  }, [enabled, release, refreshDevices])
 
   const start = useCallback(() => startWithFacing(facing), [startWithFacing, facing])
 

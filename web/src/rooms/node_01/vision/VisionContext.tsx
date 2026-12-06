@@ -1,3 +1,5 @@
+import { usePublicControls, toolAvailable } from '../../../config/publicControls'
+import { track } from '../../../analytics/events'
 import {
   createContext,
   useCallback,
@@ -198,11 +200,37 @@ interface VisionProviderProps {
 
 export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor }: VisionProviderProps) {
   const { lang, t } = useI18n()
-  const webcam = useWebcam()
+  const { controls } = usePublicControls()
+  const studioEnabled = toolAvailable(controls, 'vision_workspace')
+  const webcam = useWebcam(studioEnabled)
   const [settings, setSettings] = useState<Settings>(defaults)
   const [activeTab, setActiveTab] = useState<MonitorTab>('camera')
-  const [expanded, setExpanded] = useState(false)
-  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId | null>(null)
+  const [studioOpen, setStudioOpen] = useState(false)
+  const [requestedWorkspace, setActiveWorkspace] = useState<WorkspaceId | null>(null)
+  const expanded = studioOpen && studioEnabled
+  const activeWorkspace = requestedWorkspace && toolAvailable(controls, requestedWorkspace) ? requestedWorkspace : null
+  const setExpanded = useCallback((open: boolean) => setStudioOpen(open && studioEnabled), [studioEnabled])
+  useEffect(() => {
+    if (!studioEnabled) setStudioOpen(false)
+    if (requestedWorkspace && !activeWorkspace) setActiveWorkspace(null)
+  }, [studioEnabled, requestedWorkspace, activeWorkspace])
+  const displayedTool = expanded ? 'vision_workspace' : activeWorkspace
+  useEffect(() => {
+    if (!displayedTool) return
+    const start=performance.now()
+    let cancelled = false
+    let opened = false
+    queueMicrotask(() => {
+      if (cancelled) return
+      opened = true
+      track('tool_opened', displayedTool)
+      if (displayedTool === 'vehicle_vision') track('vehicle_viewer_opened', displayedTool)
+    })
+    return () => {
+      cancelled = true
+      if (opened) track('tool_closed', displayedTool, performance.now() - start)
+    }
+  },[displayedTool])
   const [clock24h, setClock24h] = useState(true)
   const [lighting, setLightingState] = useState<LightingState>(DEFAULT_LIGHTING)
   const daypart = useSyncExternalStore(
@@ -246,6 +274,7 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
   }, [])
 
   const toggleSetting = useCallback((id: keyof Settings) => {
+    track('effect_selected',id)
     setSettings(prev => ({ ...prev, [id]: !prev[id] }))
   }, [])
 
@@ -280,6 +309,7 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
   }, [])
 
   const openWorkspace = useCallback((workspace: WorkspaceId) => {
+    if (!toolAvailable(controls, workspace)) return
     if (workspace === 'vision_workspace') {
       setActiveWorkspace(null)
       setExpanded(true)
@@ -287,17 +317,20 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
     }
     setExpanded(false)
     setActiveWorkspace(workspace)
-  }, [])
+  }, [controls, setExpanded])
 
   const closeWorkspace = useCallback(() => {
     setActiveWorkspace(null)
   }, [])
 
   const setLighting = useCallback((patch: Partial<LightingState>) => {
+    if ('deskLampOn' in patch) track('lighting_changed','lamp')
+    if ('lightBarOn' in patch) track('lighting_changed','bar')
     setLightingState(prev => ({ ...prev, ...patch }))
   }, [])
 
   const applyLightingPreset = useCallback((preset: LightingMode) => {
+    track('lighting_changed',preset)
     setLightingState(prev => ({ ...prev, preset }))
   }, [])
 
@@ -634,6 +667,7 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
     toggleSetting,
     activeTab,
     expanded,
+    setExpanded,
     focused,
     focusMonitor,
     unfocusMonitor,

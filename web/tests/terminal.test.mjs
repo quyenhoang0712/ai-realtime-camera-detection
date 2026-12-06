@@ -184,7 +184,7 @@ test('single source of truth centralizes system metadata, tools, neofetch output
   assert.equal(SYSTEM_CONFIG.osName, 'softlab-os')
   assert.equal(SYSTEM_CONFIG.routes.admin, '/admin')
   assert.equal(SYSTEM_CONFIG.routes.apiBase, '/api')
-  assert.equal(SYSTEM_CONFIG.features.adminControlCenter, false)
+  assert.equal(SYSTEM_CONFIG.features.adminControlCenter, true)
   assert.equal(SYSTEM_CONFIG.features.aiTerminalAssistant, false)
   assert.ok(TOOL_REGISTRY.some(t => t.id === 'vision_workspace'))
   assert.ok(TOOL_REGISTRY.some(t => t.id === 'vehicle_vision'))
@@ -234,4 +234,23 @@ test('SpatialReconstructionController temporarily applies clay materials and res
   ctrl.dispose()
   assert.equal(desk.material, walnutMat)
   assert.equal(wall.material, wallMat)
+})
+
+test('admin command routes privately and stays out of help and autocomplete', () => {
+  assert.equal(runTerminalCommand('/admin').kind, 'admin')
+  assert.equal(runTerminalCommand('/admin ignored argument').kind, 'admin')
+  assert.equal(autocompleteCommand('/ad'), '/ad')
+  assert.equal(getInlineSuggestion('/ad'), '')
+  assert.ok(!runTerminalCommand('help').lines.some(line => line.text.includes('/admin')))
+})
+
+test('runtime room closure is reflected in listings, selectors and direct navigation', () => {
+  const rooms = applyRoomOverrides([{ id: 'node_01', status: 'offline' }, { id: 'node_02', status: 'active' }])
+  assert.equal(rooms[1].status, 'offline')
+  for (const command of ['joinroom 01', 'cd workspace', 'enterroom node_01']) {
+    assert.equal(runTerminalCommand(command, 'en', false, [], rooms).kind, 'output')
+  }
+  assert.match(runTerminalCommand('1', 'vi', true, [], rooms).lines[0].text, /tạm đóng/)
+  assert.match(runTerminalCommand('ls', 'en', false, [], rooms).lines[1].text, /offline/)
+  assert.equal(runTerminalCommand('/admin', 'en', true, [], rooms).kind, 'admin')
 })

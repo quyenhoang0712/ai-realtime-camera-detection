@@ -7,7 +7,7 @@ export interface FeatureFlags {
   handTracking: boolean
   vehicleInspector: boolean
   cvLibrary: boolean
-  /** Reserved for future authenticated /admin console integration. */
+  /** Private administration console. */
   adminControlCenter: boolean
   /** Reserved for future server-backed AI terminal assistant. */
   aiTerminalAssistant: boolean
@@ -54,7 +54,7 @@ export const SYSTEM_CONFIG: SystemConfig = {
     handTracking: true,
     vehicleInspector: true,
     cvLibrary: true,
-    adminControlCenter: false,
+    adminControlCenter: true,
     aiTerminalAssistant: false,
   },
 } as const

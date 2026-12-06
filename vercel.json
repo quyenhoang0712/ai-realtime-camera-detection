@@ -1,12 +1,12 @@
 {
   "$schema": "https://openapi.vercel.app/vercel.json",
   "framework": "vite",
-  "installCommand": "cd web && npm ci",
+  "installCommand": "npm ci && cd web && npm ci",
   "buildCommand": "cd web && npm run build",
   "outputDirectory": "web/dist",
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|hand-vision/|favicon\\.svg).*)",
+      "source": "/((?!api(?:/|$)|assets/|hand-vision/|favicon\\.svg).*)",
       "destination": "/index.html"
     }
   ],
@@ -43,6 +43,23 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=86400"
+        }
+      ]
+    },
+    {
+      "source": "/admin/:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'none'; form-action 'self'; base-uri 'self'; object-src 'none'"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
         }
       ]
     }

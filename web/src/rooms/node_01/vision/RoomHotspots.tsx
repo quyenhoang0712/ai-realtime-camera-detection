@@ -1,3 +1,4 @@
+import { usePublicControls, toolAvailable } from '../../../config/publicControls'
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
@@ -83,7 +84,8 @@ export function RoomHotspots({
 }: RoomHotspotsProps) {
   const tooltipRef = useRef<HTMLDivElement>(null)
   const [coords, setCoords] = useState<{ left: number; top: number } | null>(null)
-  const activeMeta = visible && activeId ? INTERACTIVE_REGISTRY[activeId] : null
+  const { controls } = usePublicControls()
+  const activeMeta = visible && activeId && toolAvailable(controls, INTERACTIVE_REGISTRY[activeId].workspace) ? INTERACTIVE_REGISTRY[activeId] : null
 
   useLayoutEffect(() => {
     if (!activeMeta || !cursorPos) {
@@ -143,7 +145,7 @@ export function RoomHotspots({
         aria-label={lang === 'vi' ? 'Vật thể tương tác trong phòng' : 'Interactive room objects'}
         aria-hidden={!visible}
       >
-        {INTERACTIVE_LIST.map(meta => (
+        {INTERACTIVE_LIST.filter(meta => toolAvailable(controls, meta.workspace)).map(meta => (
           <button
             key={meta.id}
             type="button"

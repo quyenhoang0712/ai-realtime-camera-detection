@@ -12,32 +12,15 @@ export interface TerminalLine {
 
 export type CommandResult =
   | { kind: 'output'; lines: Omit<TerminalLine, 'id'>[] }
+  | { kind: 'admin' }
   | { kind: 'clear' }
   | { kind: 'room-selector' }
   | { kind: 'back' }
   | { kind: 'set-lang'; lang: Lang; lines: Omit<TerminalLine, 'id'>[] }
   | { kind: 'enter'; roomId: RoomId; lines: Omit<TerminalLine, 'id'>[] }
 
-export const TOP_LEVEL_COMMANDS = [
-  'help',
-  'ls',
-  'rooms',
-  'enterroom',
-  'joinroom',
-  'enter',
-  'cd',
-  'clear',
-  'about',
-  'whoami',
-  'date',
-  'lang',
-  'language',
-  'history',
-  'neofetch',
-  'back',
-  'exit',
-  'secret',
-] as const
+export { TOP_LEVEL_COMMANDS } from '../config/commandNames'
+import { TOP_LEVEL_COMMANDS } from '../config/commandNames'
 
 export const QUICK_TERMINAL_COMMANDS: readonly (typeof TOP_LEVEL_COMMANDS)[number][] = [
   'help',
@@ -50,9 +33,9 @@ export const QUICK_TERMINAL_COMMANDS: readonly (typeof TOP_LEVEL_COMMANDS)[numbe
   'enterroom',
 ]
 
-function resolveRoomNavigation(target: string, lang: Lang): CommandResult {
+function resolveRoomNavigation(target: string, lang: Lang, rooms: typeof ROOM_REGISTRY): CommandResult {
   const dict = getDictionary(lang)
-  const room = resolveRoomTarget(target)
+  const room = resolveRoomTarget(target, rooms)
   if (!room) {
     return {
       kind: 'output',
@@ -62,7 +45,7 @@ function resolveRoomNavigation(target: string, lang: Lang): CommandResult {
   if (!isRoomAvailable(room)) {
     return {
       kind: 'output',
-      lines: [{ text: dict.terminal.nodeOffline(room.shortPath), tone: 'amber' }],
+      lines: [{ text: room.implemented ? `[ OFFLINE ] ${room.shortPath} · ${lang === 'vi' ? 'tạm đóng' : 'temporarily closed'}` : dict.terminal.nodeOffline(room.shortPath), tone: 'amber' }],
     }
   }
   return { kind: 'enter', roomId: room.id, lines: [] }
@@ -150,6 +133,7 @@ export function runTerminalCommand(
   lang: Lang = 'en',
   selectingRoom = false,
   commandHistory: readonly string[] = [],
+  rooms = ROOM_REGISTRY,
 ): CommandResult {
   const dict = getDictionary(lang)
   const trimmed = rawInput.trim()
@@ -159,6 +143,7 @@ export function runTerminalCommand(
 
   const parts = trimmed.split(/\s+/)
   const cmd = parts[0].toLowerCase()
+  if (cmd === '/admin' && SYSTEM_CONFIG.features.adminControlCenter) return { kind: 'admin' }
   const rest = parts.slice(1).join(' ').toLowerCase()
 
   if (
@@ -171,9 +156,9 @@ export function runTerminalCommand(
     cmd !== 'exit'
   ) {
     const target = cmd === 'enterroom' || cmd === 'joinroom' || cmd === 'enter' || cmd === 'cd' ? rest : trimmed
-    const directRoom = resolveRoomTarget(target)
+    const directRoom = resolveRoomTarget(target, rooms)
     if (directRoom) {
-      return resolveRoomNavigation(target, lang)
+      return resolveRoomNavigation(target, lang, rooms)
     }
   }
 
@@ -204,8 +189,8 @@ export function runTerminalCommand(
         kind: 'output',
         lines: [
           { text: cmd === 'rooms' ? dict.terminal.roomsHeader : dict.terminal.lsHeader, tone: 'sand' },
-          ...ROOM_REGISTRY.map((room, idx) => {
-            const branch = idx === ROOM_REGISTRY.length - 1 ? '└──' : '├──'
+          ...rooms.map((room, idx) => {
+            const branch = idx === rooms.length - 1 ? '└──' : '├──'
             const status = room.statusLabel[lang]
             const desc = room.description[lang]
             return {
@@ -220,11 +205,11 @@ export function runTerminalCommand(
       if (!rest) {
         return { kind: 'room-selector' }
       }
-      return resolveRoomNavigation(rest, lang)
+      return resolveRoomNavigation(rest, lang, rooms)
 
     case 'joinroom':
     case 'enter':
-      return resolveRoomNavigation(rest, lang)
+      return resolveRoomNavigation(rest, lang, rooms)
 
     case 'cd': {
       if (!rest || rest === '~' || rest === '/' || rest === '..') {
@@ -234,7 +219,7 @@ export function runTerminalCommand(
           lines: [{ text: dict.terminal.alreadyRoot, tone: 'muted' }],
         }
       }
-      return resolveRoomNavigation(rest, lang)
+      return resolveRoomNavigation(rest, lang, rooms)
     }
 
     case 'back':
@@ -299,7 +284,7 @@ export function runTerminalCommand(
           { text: `  user     ${getSessionIdentity()}`, tone: 'default' },
           { text: `  env      ${SYSTEM_CONFIG.environmentName}`, tone: 'default' },
           { text: `  kernel   ${SYSTEM_CONFIG.kernelStack.join(' · ')}`, tone: 'default' },
-          { text: `  nodes    ${formatNodesSummary(ROOM_REGISTRY)}`, tone: 'sage' },
+          { text: `  nodes    ${formatNodesSummary(rooms)}`, tone: 'sage' },
           { text: `  locale   ${lang === 'vi' ? 'vi (Tiếng Việt)' : 'en (English)'}`, tone: 'default' },
           { text: `  author   ${SYSTEM_CONFIG.author}`, tone: 'amber' },
         ],

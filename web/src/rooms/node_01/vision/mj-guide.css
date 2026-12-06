@@ -1,0 +1,90 @@
+.mj-guide {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: var(--z-hud);
+  color: var(--text-primary);
+  font: 500 0.8rem/1.45 var(--font-mono);
+}
+
+.mj-guide button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mj-guide__trigger,
+.mj-guide__panel {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.mj-guide__trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--target-size);
+  padding: 3px 12px 3px 7px;
+  border-radius: 24px;
+  white-space: nowrap;
+}
+
+.mj-guide__trigger img { object-fit: contain; }
+
+.mj-guide__panel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  box-sizing: border-box;
+  width: min(19rem, calc(100vw - 40px));
+  max-height: min(22rem, 57dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 12px 12px;
+  border-radius: var(--radius-lg);
+}
+
+.mj-guide__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mj-guide__head button {
+  display: grid;
+  place-items: center;
+  min-width: var(--target-size);
+  min-height: var(--target-size);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+
+.mj-guide__choice {
+  display: block;
+  width: 100%;
+  min-height: var(--target-size);
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  text-align: left;
+}
+
+.mj-guide button:hover:enabled { background: var(--surface-hover); }
+.mj-guide button:disabled { opacity: 0.55; cursor: default; }
+.mj-guide button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mj-guide__answer:not(:empty) { margin-top: 10px; }
+
+.camera-head:has(.mj-guide) { position: relative; z-index: 1; }
+.camera-head .mj-guide { position: static; }
+.camera-head .mj-guide__panel { top: 100%; bottom: auto; right: 12px; }
+
+@media (max-width: 900px), (max-height: 650px), (pointer: coarse) {
+  .terminal-page:has(> .mj-guide) {
+    padding-bottom: calc(max(10px, env(safe-area-inset-bottom)) + var(--target-size) + 8px);
+  }
+}

@@ -1,0 +1,70 @@
+import postgres from 'postgres'
+import { TOOL_REGISTRY } from '../web/src/config/system.ts'
+import { requireValue } from './validation.mjs'
+let pool
+export function database(env) {
+  requireValue(env.DATABASE_URL, 503, 'Database is not configured')
+  if (!pool) {
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(env.DATABASE_URL).hostname)
+    pool = postgres(env.DATABASE_URL, {
+      max: 2,
+      prepare: false,
+      connect_timeout: 5,
+      idle_timeout: 20,
+      ssl: local
+        ? false
+        : {
+            rejectUnauthorized: true,
+            ...(env.DATABASE_CA_PEM ? { ca: env.DATABASE_CA_PEM.replaceAll('\\n', '\n') } : {}),
+          },
+      onnotice: () => {},
+    })
+  }
+  return pool
+}
+export async function takeLimit(sql, key, limit, seconds) {
+  const [row] = await sql`insert into softlab.request_limits as r(bucket,hits,expires_at)
+    values(${key},1,now()+${seconds}*interval '1 second') on conflict(bucket) do update
+    set hits=case when r.expires_at<=now() then 1 else r.hits+1 end,
+    expires_at=case when r.expires_at<=now() then excluded.expires_at else r.expires_at end
+    where r.hits<${limit} or r.expires_at<=now() returning hits`
+  requireValue(row, 429, 'Too many requests. Try again later.', seconds)
+}
+export async function ingest(db, { session, events }, mode) {
+  return db.begin(async (sql) => {
+    const [settings] = await sql`select dataset from softlab.system_settings`
+    requireValue(settings?.dataset === mode, 503, 'Analytics environment is not configured')
+    const created =
+      await sql`insert into softlab.analytics_sessions ${sql(session)} on conflict(id) do nothing returning id`
+    const [current] =
+      await sql`select visitor_id,last_active,section from softlab.analytics_sessions where id=${session.id} for update`
+    requireValue(current.visitor_id === session.visitor_id, 400)
+    const rows =
+      await sql`insert into softlab.analytics_events ${sql(events.map((e) => ({ ...e, session_id: session.id })))} on conflict do nothing returning id,name,detail,occurred_at`
+    if (!rows.length) {
+      requireValue(!created.length, 409, 'Events already recorded')
+      return
+    }
+    const errors = rows.filter((e) =>
+      ['application_error', 'asset_load_failed', 'webgl_error', 'room_load_failed', 'camera_error'].includes(
+        e.name,
+      ),
+    )
+    if (errors.length)
+      await sql`insert into softlab.application_errors ${sql(errors.map((e) => ({ event_id: e.id, category: e.name })))}`
+    // Sort independent flushes before updating presence. A delayed retry must not reopen an ended session.
+    const [latest] =
+      await sql`select name,occurred_at from softlab.analytics_events where session_id=${session.id} order by occurred_at desc,received_at desc,id desc limit 1`
+    const [place] = await sql`select name,detail from softlab.analytics_events where session_id=${session.id}
+      and name in ('room_entered','room_exited','tool_opened','tool_closed') order by occurred_at desc,received_at desc,id desc limit 1`
+    const toolRoom = place?.name === 'tool_closed' ? TOOL_REGISTRY.find((t) => t.id === place.detail)?.roomId : undefined
+    const section =
+      place?.name === 'tool_opened' || place?.name === 'room_entered'
+        ? place.detail
+        : place?.name === 'tool_closed'
+          ? toolRoom || 'node_01'
+          : 'terminal'
+    await sql`update softlab.analytics_sessions set last_active=greatest(started_at,${latest.occurred_at}),last_event=${latest.name},
+      ended=${latest.name === 'session_end'},section=${section} where id=${session.id}`
+  })
+}

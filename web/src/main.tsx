@@ -1,7 +1,3 @@
 import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/jetbrains-mono'
-import '@fontsource/vt323'
-import './style.css'
-import App from './App'
-
-createRoot(document.getElementById('root')!).render(<App />)
+const module = location.pathname === '/privacy' ? import('./admin/Privacy') : import('./public')
+void module.then(({ default: Page }) => createRoot(document.getElementById('root')!).render(<Page />))

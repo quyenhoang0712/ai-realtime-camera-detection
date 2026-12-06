@@ -1,3 +1,4 @@
+import { usePublicControls } from '../../../config/publicControls'
 import { useRef, type KeyboardEvent } from 'react'
 import { Focus, Maximize2, Minimize2 } from 'lucide-react'
 import { VisionBridge, type MonitorTab, type VisionContextValue } from './VisionContext'
@@ -17,6 +18,9 @@ function MonitorContent({
 }) {
   const { t, activeTab, setActiveTab, focused, focusMonitor, unfocusMonitor, setExpanded } = value
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  const { controls } = usePublicControls()
+  if (controls.vision_workspace === false) return <div className="monitor-os"><p>Vision Studio · {value.lang === 'vi' ? 'ngoại tuyến' : 'offline'}</p></div>
 
   const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
     let next = index

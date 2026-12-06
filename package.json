@@ -1,0 +1,14 @@
+{
+  "name": "softlab-server",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "node --env-file-if-exists=.env.local server/local.mjs",
+    "dev:stack": "node scripts/local-stack.mjs --init",
+    "admin:provision": "node scripts/provision-admin.mjs",
+    "test": "node --test server/tests/*.test.mjs"
+  },
+  "dependencies": { "postgres": "3.4.8" }
+}

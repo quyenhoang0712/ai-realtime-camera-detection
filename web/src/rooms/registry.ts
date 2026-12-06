@@ -86,11 +86,11 @@ export function getRoom(id: RoomId): RoomNode {
   return ROOM_REGISTRY.find(room => room.id === id) ?? ROOM_REGISTRY[0]
 }
 
-export function resolveRoomTarget(target: string): RoomNode | null {
+export function resolveRoomTarget(target: string, rooms: readonly RoomNode[] = ROOM_REGISTRY): RoomNode | null {
   const normalized = target.trim().toLowerCase()
-  if (!normalized) return getRoom(DEFAULT_ROOM_ID)
+  if (!normalized) return rooms.find(room => room.id === DEFAULT_ROOM_ID) ?? null
   return (
-    ROOM_REGISTRY.find(
+    rooms.find(
       room =>
         room.slug === normalized ||
         room.code === normalized ||
@@ -126,6 +126,7 @@ export function applyRoomOverrides(
     return {
       ...room,
       status,
+      statusLabel: status !== room.status && status === 'offline' ? { en: 'offline', vi: 'ngoại tuyến' } : room.statusLabel,
       description: patch.description ?? room.description,
     }
   })

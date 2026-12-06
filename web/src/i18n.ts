@@ -1,3 +1,4 @@
+import { track } from './analytics/events.ts'
 import { createContext, createElement, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 
 export type Lang = 'en' | 'vi'
@@ -683,6 +684,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(readStoredLang)
 
   const setLang = useCallback((next: Lang) => {
+    track('language_changed',next)
     setLangState(next)
     try {
       window.localStorage.setItem(STORAGE_KEY, next)

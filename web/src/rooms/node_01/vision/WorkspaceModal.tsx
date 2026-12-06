@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { switches } from '../../../camera/vision/gestures'
 import { translateEffectName, useVision, type MonitorTab } from './VisionContext'
+import { MjGuide } from './MjGuide'
 import { PipelineTab } from './tabs/PipelineTab'
 import { TrackingTab } from './tabs/TrackingTab'
 import { SystemTab } from './tabs/SystemTab'
@@ -165,6 +166,29 @@ export function WorkspaceModal() {
             <Minimize2 size={15} aria-hidden="true" />
             <span>{t.camera.returnToMonitor}</span>
           </button>
+          <MjGuide choices={[
+            {
+              label: lang === 'vi' ? 'Bật camera như thế nào?' : 'How do I turn on the camera?',
+              answer: lang === 'vi'
+                ? `Trong tab Camera, bấm “${t.camera.initBtn}”, rồi cho phép trang dùng camera khi trình duyệt hỏi.`
+                : `In the Camera tab, select “${t.camera.initBtn}”, then allow camera access when your browser asks.`,
+              onSelect: () => setActiveTab('camera'),
+            },
+            {
+              label: lang === 'vi' ? 'Đọc tab Tracking' : 'Read the Tracking tab',
+              answer: lang === 'vi'
+                ? 'Khi camera và nhận diện đang chạy, Tracking hiển thị số bàn tay, số ngón tay và số điểm mốc. FPS là số khung hình được phân tích mỗi giây. Dấu — cho biết chưa có số liệu.'
+                : 'With the camera and tracking running, Tracking shows hands, fingers and landmarks. FPS counts frames analyzed per second. A dash means there is no reading yet.',
+              onSelect: () => setActiveTab('tracking'),
+            },
+            {
+              label: lang === 'vi' ? 'Camera không hoạt động' : 'Camera not working',
+              answer: state.status === 'error' ? t.camera.errors[state.errorKey] : lang === 'vi'
+                ? 'Kiểm tra quyền camera của trang và đóng ứng dụng khác đang dùng webcam. Nếu đang mở trang trong một ứng dụng, hãy mở lại bằng Safari hoặc Chrome.'
+                : 'Check camera permission for this site and close other apps using the webcam. If you opened the page inside another app, open it in Safari or Chrome.',
+              onSelect: () => setActiveTab('camera'),
+            },
+          ]} />
         </div>
       </header>
 

@@ -1,3 +1,5 @@
+import { usePublicControls } from '../../../config/publicControls'
+import { track } from '../../../analytics/events'
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowLeft, BookOpen, Check, Copy, Focus, Maximize, Maximize2, Minimize, Minimize2, Minus, Plus, RotateCcw } from 'lucide-react'
 import { SYSTEM_CONFIG } from '../../../config/system'
@@ -9,6 +11,7 @@ import { getRoom } from '../../registry'
 import { INTERACTIVE_REGISTRY, type InteractiveId } from './interactions'
 import { detectWebGL, useVision, VisionProvider } from './VisionContext'
 import { WorkspaceModal } from './WorkspaceModal'
+import { MjGuide } from './MjGuide'
 import { WorkspaceHost } from './WorkspaceHost'
 import { MobileInteractionDock } from './MobileInteractionDock'
 import { RoomHotspots, type CursorPoint } from './RoomHotspots'
@@ -72,6 +75,7 @@ function VisionRoomShell({
 
   useEffect(() => {
     if (failed && !notifiedReady.current) {
+      track('webgl_error')
       notifiedReady.current = true
       onSceneReady()
     }
@@ -105,6 +109,8 @@ function VisionRoomShell({
     return () => window.removeEventListener('keydown', escape)
   }, [vision.expanded, vision.activeWorkspace, view, unfocusMonitor])
 
+  const { controls } = usePublicControls()
+  const openStudio = () => vision.setExpanded(true)
   const handleExit = () => {
     vision.webcam.stop()
     vision.setExpanded(false)
@@ -159,7 +165,7 @@ function VisionRoomShell({
         </p>
       )}
       <div className="feedback-actions">
-        <button type="button" className="button primary" onClick={() => vision.setExpanded(true)}>
+        <button type="button" className="button primary" disabled={controls.vision_workspace === false} onClick={openStudio}>
           <Maximize2 size={15} aria-hidden="true" />
           <span>{t.room.openWorkspace}</span>
         </button>
@@ -328,13 +334,24 @@ function VisionRoomShell({
             onActivate={handleSelectInteractive}
           />
         </div>
+        {revealStage === 'active' && (ready || failed) && !vision.expanded && !vision.activeWorkspace && (
+          <MjGuide choices={[
+            { label: lang === 'vi' ? 'Mở Vision Studio' : 'Open Vision Studio', disabled: controls.vision_workspace === false, onSelect: openStudio },
+            {
+              label: lang === 'vi' ? 'Điều khiển góc nhìn' : 'Room view controls',
+              answer: failed ? t.room.webglUnavailable : lang === 'vi'
+                ? 'Ở góc nhìn toàn phòng, kéo để xoay. Cuộn chuột hoặc chụm hai ngón để thu phóng. Dùng nút mũi tên vòng cạnh nút + để trở về góc nhìn ban đầu.'
+                : 'In the room view, drag to rotate. Scroll or pinch to zoom. Use the circular arrow beside + to reset the view.',
+            },
+          ]} />
+        )}
       </section>
 
       <MobileInteractionDock
         ready={ready}
         failed={failed}
         isFocused={isFocused}
-        onOpenStudio={() => vision.setExpanded(true)}
+        onOpenStudio={openStudio}
         onToggleMonitorFocus={isFocused ? unfocusMonitor : focusMonitor}
         onSelectObject={handleSelectInteractive}
       />
@@ -355,7 +372,7 @@ function VisionRoomShell({
           <button
             type="button"
             className="ui-btn ui-btn--secondary"
-            onClick={() => vision.setExpanded(true)}
+            disabled={controls.vision_workspace === false} onClick={openStudio}
           >
             <Maximize2 size={14} strokeWidth={1.75} aria-hidden="true" />
             <span>{t.room.openStudio}</span>
@@ -363,7 +380,7 @@ function VisionRoomShell({
           <button
             type="button"
             className="ui-btn ui-btn--secondary"
-            onClick={() => vision.openWorkspace('cv_library')}
+            disabled={controls.cv_library === false} onClick={() => vision.openWorkspace('cv_library')}
           >
             <BookOpen size={14} strokeWidth={1.75} aria-hidden="true" />
             <span>{lang === 'vi' ? 'Thư viện CV' : 'Library'}</span>

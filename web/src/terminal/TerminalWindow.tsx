@@ -1,3 +1,7 @@
+import { refreshPublicControls, usePublicControls, workspaceAvailable } from '../config/publicControls'
+import { adminModeEvent, inAdminMode, switchTerminalMode } from './adminMode'
+import { lazy, Suspense } from 'react'
+import { track } from '../analytics/events'
 import {
   useCallback,
   useEffect,
@@ -10,11 +14,13 @@ import {
 import { CornerDownLeft, ArrowLeft, ArrowRight, Volume2, VolumeX } from 'lucide-react'
 import { getSessionIdentity, SYSTEM_CONFIG } from '../config/system'
 import { useI18n } from '../i18n'
-import { ACTIVE_ROOMS, isRoomAvailable, resolveRoomTarget, ROOM_REGISTRY, type RoomId } from '../rooms/registry'
+import { MjGuide } from '../rooms/node_01/vision/MjGuide'
+import { applyRoomOverrides, isRoomAvailable, resolveRoomTarget, type RoomId } from '../rooms/registry'
 import {
   autocompleteCommand,
   getInlineSuggestion,
   QUICK_TERMINAL_COMMANDS,
+  TOP_LEVEL_COMMANDS,
   runTerminalCommand,
   type TerminalLine,
 } from './commands'
@@ -24,6 +30,7 @@ import { softlabSound } from './sound'
 import type { ConnectionLogLine } from '../transition/ConnectionSequence'
 import { isTransitionRunning, type TransitionPhase } from '../transition/types'
 
+const Admin = lazy(() => import('../admin/Admin'))
 export interface TerminalWindowProps {
   phase: TransitionPhase
   selectingRoom: boolean
@@ -60,11 +67,29 @@ export function TerminalWindow({
   onRetryEnter,
 }: TerminalWindowProps) {
   const { lang, setLang, t } = useI18n()
+  const config = usePublicControls()
+  const online = workspaceAvailable(config)
+  const rooms = useMemo(() => applyRoomOverrides([{ id: 'node_01', status: online ? 'active' : 'offline' }]), [online])
   const prefersReduced = useMemo(
     () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     [],
   )
-  const initialBootDone = alreadyBooted || prefersReduced
+  const [admin, setAdmin] = useState(inAdminMode)
+  const [rootSession, setRootSession] = useState(false)
+  const leaveAdmin = useCallback(() => switchTerminalMode(false), [])
+  useEffect(() => {
+    const sync = () => {
+      setAdmin(inAdminMode())
+      if (!inAdminMode()) setRootSession(false)
+    }
+    window.addEventListener(adminModeEvent, sync)
+    window.addEventListener('popstate', sync)
+    return () => {
+      window.removeEventListener(adminModeEvent, sync)
+      window.removeEventListener('popstate', sync)
+    }
+  }, [])
+  const initialBootDone = alreadyBooted || prefersReduced || admin
   const [booted, setBooted] = useState(initialBootDone)
   const [visibleBootCount, setVisibleBootCount] = useState(
     initialBootDone ? BOOT_STEP_DELAYS_MS.length : 0,
@@ -157,7 +182,7 @@ export function TerminalWindow({
   }, [transitioning])
 
   useEffect(() => {
-    if (booted && !transitioning) return
+    if (admin || (booted && !transitioning)) return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (!booted && (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape')) {
         e.preventDefault()
@@ -169,10 +194,10 @@ export function TerminalWindow({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [booted, transitioning, skipBoot, onSkipTransition])
+  }, [admin, booted, transitioning, skipBoot, onSkipTransition])
 
   useEffect(() => {
-    if (!selectingRoom || isLocked) return
+    if (admin || !selectingRoom || isLocked) return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -180,7 +205,7 @@ export function TerminalWindow({
         return
       }
       if (/^[1-9]$/.test(e.key) && document.activeElement !== inputRef.current) {
-        const room = resolveRoomTarget(e.key)
+        const room = resolveRoomTarget(e.key, rooms)
         if (room && isRoomAvailable(room)) {
           e.preventDefault()
           onSelectRoom(room.id)
@@ -189,31 +214,41 @@ export function TerminalWindow({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selectingRoom, isLocked, onCloseSelector, onSelectRoom])
+  }, [admin, selectingRoom, isLocked, onCloseSelector, onSelectRoom, rooms])
 
   useEffect(() => {
-    if (!booted || isLocked) return
+    if (admin || !booted || isLocked) return
     if (!window.matchMedia('(pointer: coarse)').matches) {
       inputRef.current?.focus({ preventScroll: true })
     }
-  }, [booted, isLocked, selectingRoom])
+  }, [admin, booted, isLocked, selectingRoom])
 
   const execute = useCallback(
     (rawValue: string) => {
       if (isLocked) return
       const trimmed = rawValue.trim()
+      if (/^\/admin(?:\s|$)/i.test(trimmed) && runTerminalCommand(trimmed).kind === 'admin') {
+        setInput('')
+        if (selectingRoom) onCloseSelector()
+        switchTerminalMode(true)
+        return
+      }
+      const name=trimmed.split(/\s+/)[0].toLowerCase()
+      if (TOP_LEVEL_COMMANDS.some(cmd=>cmd===name)) track('terminal_command',name)
+      else if (trimmed && !(selectingRoom && resolveRoomTarget(trimmed))) track('command_not_found')
       const sessionId = getSessionIdentity()
       const promptEcho: Omit<TerminalLine, 'id'> = {
         text: `${sessionId}:~$ ${rawValue}`,
         tone: 'muted',
       }
       const nextHistory = trimmed ? [...history, trimmed] : history
-      const result = runTerminalCommand(rawValue, lang, selectingRoom, nextHistory)
+      const result = runTerminalCommand(rawValue, lang, selectingRoom, nextHistory, rooms)
 
       if (trimmed) {
         pushCommand(trimmed)
       }
 
+      if (result.kind === 'admin') return
       if (result.kind === 'clear') {
         setVisibleBootCount(0)
         setLines([])
@@ -259,6 +294,7 @@ export function TerminalWindow({
       history,
       lang,
       selectingRoom,
+      rooms,
       pushCommand,
       makeLines,
       onOpenSelector,
@@ -285,10 +321,10 @@ export function TerminalWindow({
       }
       return
     }
-    if (e.key === 'Tab') {
-      e.preventDefault()
+    if (e.key === 'Tab' && !e.shiftKey) {
       const next = autocompleteCommand(input)
       if (next !== input) {
+        e.preventDefault()
         setInput(next)
         resetCursor()
       }
@@ -322,7 +358,9 @@ export function TerminalWindow({
   }
 
   const suggestion = useMemo(() => getInlineSuggestion(input), [input])
-  const renderedBoot = t.terminal.bootLines.slice(0, visibleBootCount)
+  const renderedBoot = t.terminal.bootLines.slice(0, visibleBootCount).map(line =>
+    line.startsWith('├── 01 / workspace') ? `├── 01 / workspace   [${rooms[0].statusLabel[lang]}]` : line
+  )
 
   const statusText = useMemo(() => {
     if (phase === 'connecting') return t.terminal.connecting
@@ -345,6 +383,8 @@ export function TerminalWindow({
       ref={pageRef}
       className={[
         'terminal-page',
+        admin ? 'admin-terminal' : '',
+        rootSession && admin ? 'has-root' : '',
         keyboardOpen ? 'is-kbd-open' : '',
         isDissolving ? 'is-dissolving' : '',
       ]
@@ -359,6 +399,7 @@ export function TerminalWindow({
           aria-label="softlab interactive terminal"
           aria-hidden={isDissolving}
           onClick={() => {
+            if (admin) return
             if (!booted) skipBoot()
             else if (!isLocked && !window.matchMedia('(pointer: coarse)').matches) {
               inputRef.current?.focus({ preventScroll: true })
@@ -372,13 +413,13 @@ export function TerminalWindow({
                 <i />
                 <i />
               </span>
-              <span className="terminal-session-title">{getSessionIdentity()}</span>
+              <span className="terminal-session-title">{rootSession && admin ? 'root@softlab' : getSessionIdentity()}</span>
             </div>
 
             <div className="terminal-chrome-right" onClick={e => e.stopPropagation()}>
               <span className={`terminal-status ${statusClass}`}>
                 <span className="status-dot" aria-hidden="true" />
-                <span>{statusText}</span>
+                <span>{admin ? (rootSession ? (lang === 'vi' ? 'Phiên quản trị' : 'Root session') : (lang === 'vi' ? 'Hạn chế truy cập' : 'Restricted access')) : statusText}</span>
               </span>
 
               <button
@@ -421,20 +462,23 @@ export function TerminalWindow({
             </div>
           </div>
 
-          <div className="terminal-body" ref={bodyRef}>
+          <div className="terminal-body" ref={bodyRef} hidden={admin && rootSession}>
             <div className="ascii-banner" aria-label="SOFTLAB">
               <pre className="ascii-logo" aria-hidden="true">
                 {SOFTLAB_ASCII_LOGO.join('\n')}
               </pre>
             </div>
 
-            {renderedBoot.map((line, i) => (
+            {!admin && renderedBoot.map((line, i) => (
               <p key={`boot-${i}`} className={`term-line ${lineToneClass(line, i)}`}>
                 {line ? renderLineTokens(line) : '\u00A0'}
               </p>
             ))}
 
-            {lines.map(line => (
+            {!admin && config.controls.notice?.[lang] && <p className="term-line tone-sage">{config.controls.notice[lang]}</p>}
+            {!admin && config.controls.maintenance && <p className="term-line tone-amber">{lang === 'vi' ? 'Hệ thống đang bảo trì. Các phòng tạm ngừng hoạt động.' : 'Maintenance in progress. Room access is paused.'}</p>}
+            {!admin && config.state === 'error' && <p className="term-line tone-amber">{lang === 'vi' ? 'Không tải được trạng thái phòng.' : 'Room availability could not be loaded.'} <button onClick={refreshPublicControls}>{lang === 'vi' ? 'Thử lại' : 'Retry'}</button></p>}
+            {!admin && lines.map(line => (
               <p key={line.id} className={`term-line ${line.tone ? `tone-${line.tone}` : ''}`}>
                 {line.text ? renderLineTokens(line.text) : '\u00A0'}
               </p>
@@ -444,7 +488,7 @@ export function TerminalWindow({
               <div className="room-selector-block" onClick={e => e.stopPropagation()}>
                 <p className="term-line tone-sand">{t.terminal.availableRoomsTitle}</p>
                 <div className="room-cards">
-                  {ROOM_REGISTRY.map(room => {
+                  {rooms.map(room => {
                     const available = isRoomAvailable(room)
                     return (
                       <button
@@ -516,7 +560,7 @@ export function TerminalWindow({
               </p>
             )}
 
-            {booted && !isLocked && (
+            {!admin && booted && !isLocked && (
               <form className="terminal-prompt-row" onSubmit={onSubmit}>
                 <label htmlFor="terminal-cmd" className="prompt-prefix">
                   {getSessionIdentity()}:~$
@@ -565,6 +609,11 @@ export function TerminalWindow({
             )}
           </div>
 
+            {admin ? (
+            <Suspense fallback={<p className="term-line admin-pending">{lang === 'vi' ? 'Đang kiểm tra phiên…' : 'Checking session…'}</p>}>
+              <Admin lang={lang} onGuest={leaveAdmin} onRoot={setRootSession} />
+            </Suspense>
+          ) : <>
           <div className="terminal-footer" onClick={e => e.stopPropagation()}>
             <div className="quick-commands" role="region" aria-label="Quick commands">
               {QUICK_TERMINAL_COMMANDS.filter(cmd => cmd !== 'enterroom').map(cmd => (
@@ -597,7 +646,7 @@ export function TerminalWindow({
               <button
                 type="button"
                 className="ui-btn ui-btn--primary enter-node-btn"
-                disabled={isLocked}
+                disabled={isLocked || !online}
                 onClick={() => {
                   if (!booted) skipBoot()
                   execute('joinroom 01')
@@ -610,13 +659,21 @@ export function TerminalWindow({
           </div>
 
           <div className="terminal-session-bar">
+            <a href="/privacy" className="session-info">Privacy</a>
             <span className="session-info">
-              session: {getSessionIdentity()} · {ACTIVE_ROOMS[0]?.id ?? 'node_01'}: {ACTIVE_ROOMS[0]?.status === 'active' ? 'online' : 'offline'}
+              session: {getSessionIdentity()} · node_01: {online ? 'online' : 'offline'}
             </span>
             <span className="credit-mark">{SYSTEM_CONFIG.creditText}</span>
           </div>
+          </>}
         </section>
       </div>
+      {!admin && booted && !isLocked && (
+        <MjGuide choices={[
+          { label: lang === 'vi' ? 'Vào Room 01' : 'Enter Room 01', disabled: !online, onSelect: () => execute('joinroom 01') },
+          { label: lang === 'vi' ? 'Xem lệnh' : 'View commands', onSelect: () => execute('help') },
+        ]} />
+      )}
     </main>
   )
 }

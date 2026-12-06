@@ -8,3 +8,6 @@ requirements.txt
 web/node_modules/
 web/dist/
 web/public/hand-vision/
+.env*
+artifacts/
+scripts/
