@@ -1,0 +1,203 @@
+import rawModel from './intentModel.json'
+
+export type TutorIntentId =
+  | 'advanced_usage'
+  | 'beginner_tutorial'
+  | 'command_explanation'
+  | 'command_identification'
+  | 'command_syntax'
+  | 'contextual_recommendation'
+  | 'error_recognition'
+  | 'feature_discovery'
+  | 'natural_language_request'
+  | 'room_navigation'
+  | 'typo_correction'
+  | 'unknown_unsupported'
+
+interface ExportedIntentModel {
+  modelVersion: string
+  selectedModel: string
+  scoreMode: string
+  confidenceThreshold: number
+  labels: TutorIntentId[]
+  wordVectorizer: {
+    ngramRange: [number, number]
+    sublinearTf: boolean
+    vocab: Record<string, number>
+    idf: number[]
+  }
+  charVectorizer: {
+    ngramRange: [number, number]
+    sublinearTf: boolean
+    vocab: Record<string, number>
+    idf: number[]
+  }
+  bias: number[]
+  weights: { i: number[]; v: number[] }[]
+  metadata: {
+    randomSeed: number
+    datasetVersion: string
+    trainSize: number
+    valSize: number
+    testSize: number
+    featureCount: number
+    selectedBy: string
+    validationMacroF1: number
+    testMacroF1: number
+    testAccuracy: number
+  }
+}
+
+export interface IntentPrediction {
+  intent: TutorIntentId
+  confidence: number
+  rawTopIntent: TutorIntentId
+  rejected: boolean
+  topAlternatives: { intent: TutorIntentId; score: number }[]
+  latencyMs: number
+}
+
+const MODEL = rawModel as unknown as ExportedIntentModel
+
+/**
+ * Deterministic preprocessing matching Python `preprocess_text()` 1:1.
+ */
+export function preprocessTutorText(text: string): string {
+  return text.normalize('NFC').toLowerCase().trim().replace(/\s+/g, ' ')
+}
+
+function extractWordTokens(normalized: string): string[] {
+  // Matches Python's `re.findall(r"\b\w+\b", s, flags=re.UNICODE)` for Latin + Vietnamese diacritics
+  return normalized.match(/[\p{L}\p{N}_]+/gu) ?? []
+}
+
+function softmax(logits: number[]): number[] {
+  let maxVal = -Infinity
+  for (const v of logits) if (v > maxVal) maxVal = v
+  const exps = logits.map(v => Math.exp(v - maxVal))
+  const sum = exps.reduce((a, b) => a + b, 0)
+  return exps.map(e => e / (sum || 1))
+}
+
+/**
+ * Exact on-device browser inference for PIP's trained TF-IDF (word + char_wb)
+ * Logistic Regression intent classifier. Runs 100% locally in < 1ms.
+ */
+export function classifyTutorIntent(rawInput: string): IntentPrediction {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  const s = preprocessTutorText(rawInput)
+  const wv = MODEL.wordVectorizer
+  const cv = MODEL.charVectorizer
+  const wDim = wv.idf.length
+
+  // 1. Word 1-2 grams
+  const tokens = extractWordTokens(s)
+  const wCounts = new Map<number, number>()
+  for (let i = 0; i < tokens.length; i++) {
+    const idx = wv.vocab[tokens[i]]
+    if (idx !== undefined) {
+      wCounts.set(idx, (wCounts.get(idx) ?? 0) + 1)
+    }
+    if (i + 1 < tokens.length) {
+      const bgIdx = wv.vocab[`${tokens[i]} ${tokens[i + 1]}`]
+      if (bgIdx !== undefined) {
+        wCounts.set(bgIdx, (wCounts.get(bgIdx) ?? 0) + 1)
+      }
+    }
+  }
+
+  const combined = new Map<number, number>()
+  let wNormSq = 0
+  const wTemp: [number, number][] = []
+  for (const [idx, cnt] of wCounts.entries()) {
+    const val = (1 + Math.log(cnt)) * wv.idf[idx]
+    wTemp.push([idx, val])
+    wNormSq += val * val
+  }
+  if (wNormSq > 0) {
+    const invN = 1 / Math.sqrt(wNormSq)
+    for (const [idx, val] of wTemp) {
+      combined.set(idx, val * invN)
+    }
+  }
+
+  // 2. Char_wb 3-5 grams
+  const cCounts = new Map<number, number>()
+  const wsTokens = s ? s.split(' ') : []
+  for (const tok of wsTokens) {
+    if (!tok) continue
+    const padded = ` ${tok} `
+    const plen = padded.length
+    for (let n = 3; n <= 5; n++) {
+      if (plen < n) continue
+      for (let j = 0; j <= plen - n; j++) {
+        const idx = cv.vocab[padded.slice(j, j + n)]
+        if (idx !== undefined) {
+          cCounts.set(idx, (cCounts.get(idx) ?? 0) + 1)
+        }
+      }
+    }
+  }
+
+  let cNormSq = 0
+  const cTemp: [number, number][] = []
+  for (const [idx, cnt] of cCounts.entries()) {
+    const val = (1 + Math.log(cnt)) * cv.idf[idx]
+    cTemp.push([idx, val])
+    cNormSq += val * val
+  }
+  if (cNormSq > 0) {
+    const invN = 1 / Math.sqrt(cNormSq)
+    for (const [idx, val] of cTemp) {
+      combined.set(wDim + idx, val * invN)
+    }
+  }
+
+  // 3. Linear dot product per class
+  const logits: number[] = new Array(MODEL.labels.length)
+  for (let c = 0; c < MODEL.labels.length; c++) {
+    let score = MODEL.bias[c]
+    const row = MODEL.weights[c]
+    const idxs = row.i
+    const vals = row.v
+    for (let k = 0; k < idxs.length; k++) {
+      const fv = combined.get(idxs[k])
+      if (fv !== undefined) {
+        score += fv * vals[k]
+      }
+    }
+    logits[c] = score
+  }
+
+  const probs = softmax(logits)
+  const ranked = probs
+    .map((score, idx) => ({ intent: MODEL.labels[idx], score }))
+    .sort((a, b) => b.score - a.score)
+
+  const top = ranked[0]
+  const rejected = top.score < MODEL.confidenceThreshold
+  const finalIntent: TutorIntentId = rejected ? 'unknown_unsupported' : top.intent
+  const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now()
+
+  return {
+    intent: finalIntent,
+    confidence: Number(top.score.toFixed(5)),
+    rawTopIntent: top.intent,
+    rejected,
+    topAlternatives: ranked.slice(0, 3).map(r => ({
+      intent: r.intent,
+      score: Number(r.score.toFixed(4)),
+    })),
+    latencyMs: Number((t1 - t0).toFixed(3)),
+  }
+}
+
+export function getIntentModelMetadata() {
+  return {
+    modelVersion: MODEL.modelVersion,
+    selectedModel: MODEL.selectedModel,
+    confidenceThreshold: MODEL.confidenceThreshold,
+    labelCount: MODEL.labels.length,
+    ...MODEL.metadata,
+  }
+}

@@ -14,6 +14,8 @@ export const TOP_LEVEL_COMMANDS = [
   'language',
   'history',
   'neofetch',
+  'status',
+  'pip',
   'back',
   'exit',
   'secret',

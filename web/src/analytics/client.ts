@@ -6,10 +6,20 @@ type Packet = { id: string; name: EventName; at: number; detail?: string; durati
 type Options = { enabled: boolean; campaigns: string[]; referrers: string[] }
 export async function startAnalytics() {
   if (!consent() || location.pathname.startsWith('/admin')) return
-  const response = await fetch('/api/analytics/config', { cache: 'no-store', referrerPolicy: 'no-referrer' })
+  let response: Response
+  try {
+    response = await fetch('/api/analytics/config', {
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(3000),
+    })
+  } catch {
+    // Backend offline / connection refused: gracefully disable remote analytics
+    return
+  }
   if (!response.ok) return
-  const config: Options = await response.json()
-  if (!config.enabled || !consent()) return
+  const config: Options | null = await response.json().catch(() => null)
+  if (!config || !config.enabled || !consent()) return
   const visitorKey = 'softlab.analytics.visitor',
     sessionKey = 'softlab.analytics.session'
   // The lock serializes first consented visits opened simultaneously in separate tabs.
@@ -65,6 +75,8 @@ export async function startAnalytics() {
   }
   let queue: Packet[] = [],
     inFlight = false,
+    consecutiveFlushFailures = 0,
+    nextFlushAllowedAt = 0,
     timer = 0,
     flushTimer = 0,
     stopped = false,
@@ -101,6 +113,7 @@ export async function startAnalytics() {
       return
     }
     if (!queue.length || (inFlight && !leaving)) return
+    if (!leaving && Date.now() < nextFlushAllowedAt) return
     const items = queue.splice(0, 24),
       id = session
     if (!leaving) inFlight = true
@@ -110,12 +123,16 @@ export async function startAnalytics() {
         referrerPolicy: 'no-referrer',
         credentials: 'same-origin',
         keepalive: true,
-        signal: network.signal,
+        signal: leaving ? network.signal : AbortSignal.any([network.signal, AbortSignal.timeout(4000)]),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ consent: true, visitor, session: id, context, events: items }),
       })
       if (!result.ok && (result.status >= 500 || result.status === 429)) throw Error()
+      consecutiveFlushFailures = 0
+      nextFlushAllowedAt = 0
     } catch {
+      consecutiveFlushFailures += 1
+      nextFlushAllowedAt = Date.now() + Math.min(120_000, 10_000 * Math.pow(2, Math.min(consecutiveFlushFailures - 1, 3)))
       if (!stopped && id === session)
         queue = [...items.filter((e) => Date.now() - e.at < 1200000), ...queue].slice(-96)
     } finally {

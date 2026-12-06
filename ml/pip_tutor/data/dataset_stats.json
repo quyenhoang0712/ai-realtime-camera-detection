@@ -1,0 +1,34 @@
+{
+  "dataset_version": "pip-tutor-dataset-v1.0",
+  "random_seed": 42,
+  "validation": {
+    "raw_count": 2594,
+    "exact_duplicates_removed": 40,
+    "invalid_commands_rejected": 0,
+    "cross_intent_near_duplicate_conflicts": 0,
+    "final_count": 2554
+  },
+  "splits": {
+    "train": 1785,
+    "val": 382,
+    "test": 387
+  },
+  "languages": {
+    "en": 1158,
+    "vi": 1396
+  },
+  "intents": {
+    "advanced_usage": 106,
+    "beginner_tutorial": 112,
+    "command_explanation": 255,
+    "command_identification": 525,
+    "command_syntax": 180,
+    "contextual_recommendation": 82,
+    "error_recognition": 138,
+    "feature_discovery": 110,
+    "natural_language_request": 378,
+    "room_navigation": 111,
+    "typo_correction": 317,
+    "unknown_unsupported": 240
+  }
+}

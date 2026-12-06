@@ -112,6 +112,9 @@ export function createHandler(env = process.env) {
             : 'off'
       if (path === '/api/site/config') {
         method('GET')
+        if (!env.DATABASE_URL) {
+          return send(503, { error: 'Database is not configured', code: 'CLOUD_NOT_CONFIGURED' })
+        }
         return send(200, await readControls(database(env), true))
       }
       if (path === '/api/analytics/config') {

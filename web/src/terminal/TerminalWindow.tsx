@@ -14,7 +14,7 @@ import {
 import { CornerDownLeft, ArrowLeft, ArrowRight, Volume2, VolumeX } from 'lucide-react'
 import { getSessionIdentity, SYSTEM_CONFIG } from '../config/system'
 import { useI18n } from '../i18n'
-import { hasMjGreetedThisSession, markMjGreetedThisSession, MjGuide } from '../rooms/node_01/vision/MjGuide'
+import { executePipCommand, PipLoader, usePip } from '../pip'
 import { applyRoomOverrides, isRoomAvailable, resolveRoomTarget, type RoomId } from '../rooms/registry'
 import {
   autocompleteCommand,
@@ -24,7 +24,7 @@ import {
   runTerminalCommand,
   type TerminalLine,
 } from './commands'
-import { BOOT_STEP_DELAYS_MS, SOFTLAB_ASCII_LOGO } from './TerminalBoot'
+import { ASCII_REVEAL_DELAYS_MS, BOOT_STEP_DELAYS_MS, SOFTLAB_ASCII_LOGO } from './TerminalBoot'
 import { useCommandHistory } from './useCommandHistory'
 import { softlabSound } from './sound'
 import type { ConnectionLogLine } from '../transition/ConnectionSequence'
@@ -67,6 +67,7 @@ export function TerminalWindow({
   onRetryEnter,
 }: TerminalWindowProps) {
   const { lang, setLang, t } = useI18n()
+  const pip = usePip()
   const config = usePublicControls()
   const online = workspaceAvailable(config)
   const rooms = useMemo(() => applyRoomOverrides([{ id: 'node_01', status: online ? 'active' : 'offline' }]), [online])
@@ -91,16 +92,15 @@ export function TerminalWindow({
   }, [])
   const initialBootDone = alreadyBooted || prefersReduced || admin
   const [booted, setBooted] = useState(initialBootDone)
+  const [visibleAsciiCount, setVisibleAsciiCount] = useState(
+    initialBootDone ? SOFTLAB_ASCII_LOGO.length : 0,
+  )
   const [visibleBootCount, setVisibleBootCount] = useState(
     initialBootDone ? BOOT_STEP_DELAYS_MS.length : 0,
   )
   const [lines, setLines] = useState<TerminalLine[]>([])
   const [input, setInput] = useState('')
   const [keyboardOpen, setKeyboardOpen] = useState(false)
-  const [mjOpen, setMjOpen] = useState(false)
-  const [mjEnterAnimated, setMjEnterAnimated] = useState(false)
-  const [mjOfflineNotice, setMjOfflineNotice] = useState(false)
-  const mjInitializedRef = useRef(false)
 
   const { history, pushCommand, stepUp, stepDown, resetCursor } = useCommandHistory()
 
@@ -121,27 +121,39 @@ export function TerminalWindow({
   )
 
   const skipBoot = useCallback(() => {
+    setVisibleAsciiCount(SOFTLAB_ASCII_LOGO.length)
     setVisibleBootCount(BOOT_STEP_DELAYS_MS.length)
     setBooted(true)
     onBootComplete()
-  }, [onBootComplete])
+    pip.notifyBootComplete(lang)
+  }, [onBootComplete, pip, lang])
 
   useEffect(() => {
     if (booted) {
       onBootComplete()
+      pip.notifyBootComplete(lang)
       return
     }
+    const asciiTimers = ASCII_REVEAL_DELAYS_MS.map((delayMs, idx) =>
+      window.setTimeout(() => {
+        setVisibleAsciiCount(idx + 1)
+      }, delayMs),
+    )
     const timers = BOOT_STEP_DELAYS_MS.map((delayMs, idx) =>
       window.setTimeout(() => {
         setVisibleBootCount(idx + 1)
         if (idx === BOOT_STEP_DELAYS_MS.length - 1) {
           setBooted(true)
           onBootComplete()
+          pip.notifyBootComplete(lang)
         }
       }, delayMs),
     )
-    return () => timers.forEach(id => window.clearTimeout(id))
-  }, [booted, onBootComplete])
+    return () => {
+      asciiTimers.forEach(id => window.clearTimeout(id))
+      timers.forEach(id => window.clearTimeout(id))
+    }
+  }, [booted, onBootComplete, pip, lang])
 
   useEffect(() => {
     const el = bodyRef.current
@@ -227,26 +239,29 @@ export function TerminalWindow({
     }
   }, [admin, booted, isLocked, selectingRoom])
 
-  useEffect(() => {
-    if (online) setMjOfflineNotice(false)
-  }, [online])
-
-  useEffect(() => {
-    if (admin || rootSession || !booted || isLocked) return
-    if (mjInitializedRef.current) return
-    mjInitializedRef.current = true
-    if (!hasMjGreetedThisSession()) {
-      markMjGreetedThisSession()
-      setMjEnterAnimated(!prefersReduced)
-      setMjOpen(true)
-    }
-  }, [admin, rootSession, booted, isLocked, prefersReduced])
-
   const execute = useCallback(
     (rawValue: string) => {
       if (isLocked) return
       const trimmed = rawValue.trim()
       if (/^\/admin(?:\s|$)/i.test(trimmed) && runTerminalCommand(trimmed).kind === 'admin') {
+        if (!config.health.adminAvailable) {
+          const sessionId = getSessionIdentity()
+          setLines(prev => [
+            ...prev,
+            ...makeLines([
+              { text: `${sessionId}:~$ ${rawValue}`, tone: 'muted' },
+              {
+                text:
+                  lang === 'vi'
+                    ? `[ WARN ] /admin tạm tắt vì Backend API/Auth đang ${config.health.api} (mode: ${config.health.mode}). Terminal và PIP vẫn hoạt động bình thường.`
+                    : `[ WARN ] /admin unavailable because Backend API/Auth is ${config.health.api} (mode: ${config.health.mode}). Terminal and PIP remain operational.`,
+                tone: 'amber',
+              },
+            ]),
+          ])
+          setInput('')
+          return
+        }
         setInput('')
         if (selectingRoom) onCloseSelector()
         switchTerminalMode(true)
@@ -265,19 +280,29 @@ export function TerminalWindow({
 
       if (trimmed) {
         pushCommand(trimmed)
+        pip.recordTerminalCommand(trimmed)
       }
 
       if (result.kind === 'admin') return
+      if (result.kind === 'pip') {
+        const pipLines = executePipCommand(result.args, lang, pip)
+        const tutorFeedback = pip.observeTerminalResult(trimmed, false, lang)
+        setLines(prev => [...prev, ...makeLines([promptEcho, ...pipLines, ...tutorFeedback])])
+        setInput('')
+        return
+      }
       if (result.kind === 'clear') {
         setVisibleBootCount(0)
         setLines([])
         setInput('')
+        pip.notifyClearCommand()
         return
       }
 
       if (result.kind === 'room-selector') {
         inputRef.current?.blur()
-        setLines(prev => [...prev, ...makeLines([promptEcho])])
+        const tutorFeedback = pip.observeTerminalResult(trimmed, false, lang)
+        setLines(prev => [...prev, ...makeLines([promptEcho, ...tutorFeedback])])
         onOpenSelector()
         setInput('')
         return
@@ -305,7 +330,9 @@ export function TerminalWindow({
         return
       }
 
-      setLines(prev => [...prev, ...makeLines([promptEcho, ...result.lines])])
+      const isErrorResult = result.lines.some(line => line.tone === 'error')
+      const tutorFeedback = trimmed ? pip.observeTerminalResult(trimmed, isErrorResult, lang) : []
+      setLines(prev => [...prev, ...makeLines([promptEcho, ...result.lines, ...tutorFeedback])])
       setInput('')
     },
     [
@@ -320,8 +347,17 @@ export function TerminalWindow({
       onCloseSelector,
       setLang,
       onSelectRoom,
+      pip,
     ],
   )
+
+  useEffect(() => {
+    pip.registerCommandRunner(cmd => {
+      if (!booted) skipBoot()
+      execute(cmd)
+    })
+    return () => pip.registerCommandRunner(null)
+  }, [pip, booted, skipBoot, execute])
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -377,9 +413,39 @@ export function TerminalWindow({
   }
 
   const suggestion = useMemo(() => getInlineSuggestion(input), [input])
-  const renderedBoot = t.terminal.bootLines.slice(0, visibleBootCount).map(line =>
-    line.startsWith('├── 01 / workspace') ? `├── 01 / workspace   [${rooms[0].statusLabel[lang]}]` : line
-  )
+  const renderedBoot = t.terminal.bootLines.slice(0, visibleBootCount).map(line => {
+    if (line.startsWith('[ API ]')) {
+      if (config.state === 'local' || config.state === 'lite') {
+        return lang === 'vi'
+          ? '[ OK ] môi trường cục bộ đã sẵn sàng'
+          : '[ OK ] local environment ready'
+      }
+      if (config.state === 'ready') {
+        return lang === 'vi'
+          ? '[ OK ] máy chủ điều khiển (API) đã kết nối'
+          : '[ OK ] control API connected'
+      }
+      if (config.state === 'error') {
+        return lang === 'vi'
+          ? "[ OK ] môi trường cục bộ đã sẵn sàng · gõ 'status' để xem dịch vụ"
+          : "[ OK ] local environment ready · type 'status' for service status"
+      }
+      return line
+    }
+    if (line.startsWith('├── 01 / workspace')) {
+      const roomStatus = online
+        ? config.state === 'ready'
+          ? rooms[0].statusLabel[lang]
+          : lang === 'vi'
+            ? 'trực tuyến · cục bộ'
+            : 'online · local'
+        : rooms[0].statusLabel[lang]
+      return lang === 'vi'
+        ? `├── 01 / workspace   [${roomStatus}] · phòng 3D, nhận diện tay & AR`
+        : `├── 01 / workspace   [${roomStatus}] · 3D studio, hand tracking & AR`
+    }
+    return line
+  })
 
   const statusText = useMemo(() => {
     if (phase === 'connecting') return t.terminal.connecting
@@ -387,13 +453,20 @@ export function TerminalWindow({
     if (phase === 'materials') return t.terminal.mapping
     if (phase === 'lighting') return t.terminal.calibrating
     if (phase === 'failed') return 'error'
+    if (config.state === 'local' || config.state === 'lite') return lang === 'vi' ? 'cục bộ · sẵn sàng' : 'local · ready'
+    if (config.state === 'loading') return lang === 'vi' ? 'đang kiểm tra api' : 'checking api'
+    if (config.state === 'error') {
+      if (config.health.api === 'timeout') return lang === 'vi' ? 'cục bộ · cloud timeout' : 'local · cloud timeout'
+      if (config.health.api === 'degraded') return lang === 'vi' ? 'cục bộ · cloud ngoại tuyến' : 'local · cloud offline'
+      return lang === 'vi' ? 'cục bộ · api ngoại tuyến' : 'local · api offline'
+    }
     return t.terminal.connectedReady
-  }, [phase, t])
+  }, [phase, t, config.state, config.health.api, lang])
 
   const statusClass =
     phase === 'failed'
       ? 'is-critical'
-      : transitioning
+      : transitioning || config.state === 'error' || config.state === 'loading'
         ? 'is-amber'
         : 'is-ready'
 
@@ -441,6 +514,16 @@ export function TerminalWindow({
                 <span>{admin ? (rootSession ? (lang === 'vi' ? 'Phiên quản trị' : 'Root session') : (lang === 'vi' ? 'Hạn chế truy cập' : 'Restricted access')) : statusText}</span>
               </span>
 
+              {!admin && config.state === 'error' && config.health.mode !== 'lite' && (
+                <button
+                  type="button"
+                  className="terminal-skip"
+                  onClick={() => void refreshPublicControls(true)}
+                >
+                  {lang === 'vi' ? 'Thử lại API' : 'Retry API'}
+                </button>
+              )}
+
               <button
                 type="button"
                 className="term-ctrl-btn"
@@ -484,21 +567,28 @@ export function TerminalWindow({
           <div className="terminal-body" ref={bodyRef} hidden={admin && rootSession}>
             <div className="ascii-banner" aria-label="SOFTLAB">
               <pre className="ascii-logo" aria-hidden="true">
-                {SOFTLAB_ASCII_LOGO.join('\n')}
+                {SOFTLAB_ASCII_LOGO.map((row, idx) => (
+                  <span
+                    key={idx}
+                    className={`ascii-logo-line ${idx < visibleAsciiCount ? 'is-visible' : ''}`}
+                  >
+                    {row}
+                    {idx < SOFTLAB_ASCII_LOGO.length - 1 ? '\n' : ''}
+                  </span>
+                ))}
               </pre>
             </div>
 
             {!admin && renderedBoot.map((line, i) => (
-              <p key={`boot-${i}`} className={`term-line ${lineToneClass(line, i)}`}>
+              <p key={`boot-${i}`} className={`term-line term-line-enter ${lineToneClass(line, i)}`}>
                 {line ? renderLineTokens(line) : '\u00A0'}
               </p>
             ))}
 
             {!admin && config.controls.notice?.[lang] && <p className="term-line tone-sage">{config.controls.notice[lang]}</p>}
             {!admin && config.controls.maintenance && <p className="term-line tone-amber">{lang === 'vi' ? 'Hệ thống đang bảo trì. Các phòng tạm ngừng hoạt động.' : 'Maintenance in progress. Room access is paused.'}</p>}
-            {!admin && config.state === 'error' && <p className="term-line tone-amber">{lang === 'vi' ? 'Không tải được trạng thái phòng.' : 'Room availability could not be loaded.'} <button onClick={refreshPublicControls}>{lang === 'vi' ? 'Thử lại' : 'Retry'}</button></p>}
             {!admin && lines.map(line => (
-              <p key={line.id} className={`term-line ${line.tone ? `tone-${line.tone}` : ''}`}>
+              <p key={line.id} className={`term-line term-line-enter ${line.tone ? `tone-${line.tone}` : ''}`}>
                 {line.text ? renderLineTokens(line.text) : '\u00A0'}
               </p>
             ))}
@@ -598,6 +688,7 @@ export function TerminalWindow({
                     onChange={e => {
                       setInput(e.target.value)
                       resetCursor()
+                      pip.notifyTyping()
                     }}
                     onFocus={() => {
                       window.setTimeout(() => {
@@ -629,7 +720,7 @@ export function TerminalWindow({
           </div>
 
             {admin ? (
-            <Suspense fallback={<p className="term-line admin-pending">{lang === 'vi' ? 'Đang kiểm tra phiên…' : 'Checking session…'}</p>}>
+            <Suspense fallback={<p className="term-line admin-pending"><PipLoader size={20} label={lang === 'vi' ? 'Đang kiểm tra phiên…' : 'Checking session…'} /> {lang === 'vi' ? 'Đang kiểm tra phiên…' : 'Checking session…'}</p>}>
               <Admin lang={lang} onGuest={leaveAdmin} onRoot={setRootSession} />
             </Suspense>
           ) : <>
@@ -687,53 +778,6 @@ export function TerminalWindow({
           </>}
         </section>
       </div>
-      {!admin && booted && !isLocked && (
-        <MjGuide
-          context="terminal"
-          open={mjOpen}
-          onOpenChange={next => {
-            setMjOpen(next)
-            setMjEnterAnimated(false)
-            if (!next) setMjOfflineNotice(false)
-          }}
-          enterAnimated={mjEnterAnimated}
-          compact={keyboardOpen}
-          message={
-            mjOfflineNotice
-              ? (lang === 'vi'
-                  ? 'Room 01 đang tạm tắt hoặc bảo trì, chưa vào được lúc này.'
-                  : 'Room 01 is currently offline and cannot be entered.')
-              : (lang === 'vi'
-                  ? 'Vào lab không? Em dẫn anh đi.'
-                  : 'Heading into the lab? Let me show you in.')
-          }
-          actions={[
-            {
-              label: lang === 'vi' ? 'Đi cùng MJ' : 'Go with MJ',
-              variant: 'primary',
-              onSelect: () => {
-                if (!online) {
-                  setMjOfflineNotice(true)
-                  return
-                }
-                setMjOpen(false)
-                setMjEnterAnimated(false)
-                setMjOfflineNotice(false)
-                execute('joinroom 01')
-              },
-            },
-            {
-              label: lang === 'vi' ? 'Tự khám phá' : 'Explore on my own',
-              variant: 'secondary',
-              onSelect: () => {
-                setMjOpen(false)
-                setMjEnterAnimated(false)
-                setMjOfflineNotice(false)
-              },
-            },
-          ]}
-        />
-      )}
     </main>
   )
 }
@@ -756,6 +800,14 @@ function renderLineTokens(text: string) {
       <>
         <span className="status-ok">[ OK ]</span>
         <span>{text.slice(6)}</span>
+      </>
+    )
+  }
+  if (text.startsWith('[ WARN ]')) {
+    return (
+      <>
+        <span className="status-amber">[ WARN ]</span>
+        <span>{text.slice(8)}</span>
       </>
     )
   }

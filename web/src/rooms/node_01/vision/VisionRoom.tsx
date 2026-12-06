@@ -11,7 +11,6 @@ import { getRoom } from '../../registry'
 import { INTERACTIVE_REGISTRY, type InteractiveId } from './interactions'
 import { detectWebGL, useVision, VisionProvider } from './VisionContext'
 import { WorkspaceModal } from './WorkspaceModal'
-import { MjGuide } from './MjGuide'
 import { WorkspaceHost } from './WorkspaceHost'
 import { MobileInteractionDock } from './MobileInteractionDock'
 import { RoomHotspots, type CursorPoint } from './RoomHotspots'
@@ -109,10 +108,8 @@ function VisionRoomShell({
     return () => window.removeEventListener('keydown', escape)
   }, [vision.expanded, vision.activeWorkspace, view, unfocusMonitor])
 
-  const [mjRoomOpen, setMjRoomOpen] = useState(true)
   const { controls } = usePublicControls()
   const openStudio = () => {
-    setMjRoomOpen(false)
     vision.setExpanded(true)
   }
   const handleExit = () => {
@@ -338,29 +335,6 @@ function VisionRoomShell({
             onActivate={handleSelectInteractive}
           />
         </div>
-        {revealStage === 'active' && (ready || failed) && !vision.expanded && !vision.activeWorkspace && (
-          <MjGuide
-            context="room"
-            open={mjRoomOpen}
-            onOpenChange={setMjRoomOpen}
-            pointingToMonitor={controls.vision_workspace !== false}
-            message={
-              controls.vision_workspace === false
-                ? (lang === 'vi' ? 'Vision Studio hiện đang tạm tắt.' : 'Vision Studio is currently disabled.')
-                : (lang === 'vi'
-                    ? 'Nhìn màn hình trên bàn kìa — bấm để mở Studio nhé.'
-                    : 'Look at the monitor on the desk — open Studio to begin.')
-            }
-            actions={[
-              {
-                label: lang === 'vi' ? 'Mở Studio' : 'Open Studio',
-                variant: 'primary',
-                disabled: controls.vision_workspace === false,
-                onSelect: openStudio,
-              },
-            ]}
-          />
-        )}
       </section>
 
       <MobileInteractionDock

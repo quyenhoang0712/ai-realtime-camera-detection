@@ -1,0 +1,122 @@
+import type { Lang } from '../../i18n'
+import { PIP_ANIMATION_IDS } from '../types'
+import { INTERACTIVE_LESSONS } from '../tutor/lessons'
+
+export interface HelpGroup {
+  name: string
+  vi: string
+  en: string
+  example: Record<Lang, string>
+}
+
+function group(name: string, vi: string, en: string, example: string, exampleEn = example): HelpGroup {
+  return { name, vi, en, example: { vi: example, en: exampleEn } }
+}
+
+export const groups = [
+  group('intro', 'Làm quen với PIP', 'Meet PIP', 'intro replay'),
+  group('ask', 'Hỏi về Terminal', 'Ask about the Terminal', 'ask làm sao vào phòng 01?', 'ask how do I enter room 01?'),
+  group('tutor', 'Học lệnh và theo dõi tiến độ', 'Practice commands and track progress', 'tutor lesson 1'),
+  group('interact', 'Chơi và di chuyển cùng PIP', 'Play and move with PIP', 'interact play dance'),
+  group('settings', 'Chỉnh cách PIP hoạt động', 'Adjust companion preferences', 'settings auto off'),
+  group('ml', 'Tìm hiểu mô hình học máy', 'Explore learning and predictions', 'ml model'),
+  group('dev', 'Trạng thái và chẩn đoán', 'Status and diagnostics', 'dev status'),
+]
+
+interface Command {
+  group: string
+  path: string
+  action: string
+  vi: string
+  en: string
+  options: readonly string[]
+}
+
+function entry(group: string, path: string, action: string, vi: string, en: string, options: readonly string[] = []): Command {
+  return { group, path, action, vi, en, options }
+}
+
+export const commands = [
+  entry('intro', 'intro replay', 'intro', 'Xem lại lời chào', 'Replay the introduction'),
+  entry('intro', 'intro on', 'intro on', 'Bật lời chào tự động', 'Enable onboarding'),
+  entry('intro', 'intro off', 'intro off', 'Tắt lời chào tự động', 'Disable onboarding'),
+  entry('ask', 'explain', 'explain', 'Giải thích một lệnh, ví dụ pip explain joinroom', 'Explain a command, e.g. pip explain joinroom'),
+  entry('ask', 'suggest', 'suggest', 'Gợi ý lệnh tiếp theo', 'Suggest the next command'),
+  entry('tutor', 'tutor on', 'tutor on', 'Bật gợi ý sửa lỗi', 'Enable error hints'),
+  entry('tutor', 'tutor off', 'tutor off', 'Tắt gợi ý sửa lỗi', 'Disable error hints'),
+  entry('tutor', 'tutor lesson', 'lesson', 'Chọn bài học', 'Choose a lesson', INTERACTIVE_LESSONS.map(l => String(l.number))),
+  entry('tutor', 'tutor practice', 'practice', 'Luyện tập', 'Practice'),
+  entry('tutor', 'tutor progress', 'progress', 'Xem tiến độ', 'View progress'),
+  entry('tutor', 'tutor skills', 'skills', 'Xem kỹ năng', 'View skills'),
+  entry('interact', 'interact home', 'home', 'Về nóc Terminal', 'Return home'),
+  entry('interact', 'interact explore', 'explore', 'Đi khám phá', 'Explore'),
+  entry('interact', 'interact follow', 'follow', 'Bật/tắt đi theo', 'Toggle follow mode'),
+  entry('interact', 'interact play', 'play', 'Phát hoạt ảnh hoặc nhập list', 'Play an animation or enter list', ['list', ...PIP_ANIMATION_IDS]),
+  entry('interact', 'interact sleep', 'sleep', 'Cho PIP ngủ', 'Put PIP to sleep'),
+  entry('interact', 'interact wake', 'wake', 'Đánh thức PIP', 'Wake PIP'),
+  entry('settings', 'settings hide', 'hide', 'Ẩn PIP', 'Hide PIP'),
+  entry('settings', 'settings show', 'show', 'Hiện PIP', 'Show PIP'),
+  entry('settings', 'settings auto', 'auto', 'Bật/tắt hành vi tự chủ', 'Toggle autonomous behavior', ['on','off']),
+  entry('ml', 'ml learn', 'learn', 'Củng cố mô hình', 'Consolidate learning'),
+  entry('ml', 'ml predict', 'predict', 'Dự đoán lệnh', 'Predict a command'),
+  entry('ml', 'ml feedback', 'feedback', 'Gửi đánh giá', 'Give feedback', ['good','bad']),
+  entry('ml', 'ml model', 'model', 'Xem kiến trúc mô hình', 'Inspect the model'),
+  entry('ml', 'ml stats', 'stats', 'Xem thống kê', 'Inspect learning statistics'),
+  entry('dev', 'dev status', 'status', 'Xem trạng thái', 'Inspect status'),
+  entry('dev', 'dev debug', 'debug', 'Mở bảng chẩn đoán', 'Open diagnostics'),
+  entry('dev', 'dev spatial debug', 'debug spatial', 'Bật/tắt lớp tọa độ', 'Toggle the spatial overlay'),
+  entry('dev', 'dev reset', 'reset', 'Đặt lại dữ liệu ML sau khi xác nhận', 'Reset learned data after confirmation'),
+]
+
+export const paths = new Map<string, Command>()
+for (const cmd of commands) {
+  paths.set(cmd.path, cmd)
+  paths.set(cmd.action, cmd)
+}
+const spatial = paths.get('debug spatial')!
+for (const alias of ['debug overlay', 'dev debug overlay', 'dev debug spatial', 'spatial debug']) paths.set(alias, spatial)
+
+const longestPath = Math.max(...[...paths.keys()].map(path => path.split(' ').length))
+
+export function resolvePipPath(words: readonly string[]) {
+  for (let length = Math.min(longestPath, words.length); length > 0; length--) {
+    const path = words.slice(0, length).join(' ').toLowerCase()
+    const command = paths.get(path)
+    if (command) return { command, length }
+  }
+  return null
+}
+
+export const PIP_SUBCOMMANDS = [...new Set(['help', ...groups.map(g => g.name), ...paths.keys(), 'auto on', 'auto off'])]
+const completions = ['help', 'status', 'help all', ...groups.map(g => 'help ' + g.name), ...PIP_SUBCOMMANDS, ...groups.flatMap(g => Object.values(g.example)), ...groups.map(g => 'ask pip ' + g.name)]
+for (const [path, cmd] of paths) completions.push(...cmd.options.map(opt => path + ' ' + opt))
+
+export function autocompletePipCommand(raw: string) {
+  if (raw === 'pip') return raw
+  if (!raw.startsWith('pip ')) return null
+  const prefix = raw.slice(4).replace(/\s+/g, ' ')
+  const match = completions.find(cmd => cmd === prefix) ?? completions.find(cmd => cmd.startsWith(prefix))
+  return match ? 'pip ' + match : null
+}
+
+export function buildPipHelpLines(lang: Lang, topic?: string) {
+  if (!topic) return [
+    { text: lang === 'vi' ? 'Hừm… chọn một nhóm nhé.' : 'Hmph… pick a group.' },
+    ...groups.filter(g => g.name !== 'dev').map(g => ({ text: `  pip ${g.name}  ·  ${g[lang]}` })),
+    { text: lang === 'vi' ? 'Xem toàn bộ bằng pip help all.' : 'See every command with pip help all.' },
+  ]
+  const all = topic === 'all'
+  const rows = groups.filter(g => all || g.name === topic).flatMap(g => [
+    { text: `pip ${g.name}  ·  ${g[lang]}` },
+    ...commands.filter(cmd => cmd.group === g.name).map(cmd => {
+      const aliases = all ? [...paths].filter(([path, entry]) => entry === cmd && path !== cmd.path).map(([path]) => 'pip ' + path) : []
+      const alias = aliases.length ? ' (' + aliases.join(', ') + ')' : ''
+      const options = cmd.action === 'play' ? ' [list|' + (lang === 'vi' ? 'tên' : 'name') + ']'
+        : cmd.options.length ? ' [' + cmd.options.join('|') + ']' : ''
+      return { text: `  pip ${cmd.path}${options}${alias}  ·  ${cmd[lang]}` }
+    }),
+    { text: `${lang === 'vi' ? 'Ví dụ' : 'Example'} → pip ${g.example[lang]}` },
+  ])
+  if (all) rows.unshift({ text: 'pip · pip help · pip help all · pip help <' + groups.map(g => g.name).join('|') + '>' })
+  return rows
+}

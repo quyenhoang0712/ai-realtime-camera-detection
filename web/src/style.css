@@ -3631,3 +3631,29 @@ button:disabled {
     flex-basis: clamp(82px, 26vw, 96px);
   }
 }
+
+.studio-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 20px 14px;
+  background: rgb(30 25 22 / 0.96);
+  border-top: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.studio-footer .privacy {
+  padding: 0;
+  margin: 0 0 6px;
+  flex: 1 1 220px;
+}
+
+@media (max-width: 660px), (pointer: coarse) {
+  .studio-footer {
+    padding: 6px 14px 12px;
+  }
+}

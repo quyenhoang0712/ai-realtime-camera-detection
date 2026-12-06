@@ -1,39 +1,38 @@
 import { createServer } from 'node:http'
 import { createHandler } from './handler.mjs'
 
+function isLegacyDockerUrl(raw) {
+  if (!raw) return false
+  try {
+    const u = new URL(raw)
+    const isLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)
+    return isLoopback && (u.port === '54329' || u.port === '54328' || u.port === '4174')
+  } catch {
+    return false
+  }
+}
+
+function sanitizeCloudEnv(rawEnv) {
+  const env = { ...rawEnv }
+  // Never dial legacy Docker container ports; leave .env.local untouched on disk.
+  if (isLegacyDockerUrl(env.DATABASE_URL)) {
+    delete env.DATABASE_URL
+  }
+  if (isLegacyDockerUrl(env.SUPABASE_URL)) {
+    delete env.SUPABASE_URL
+  }
+  delete env.LOCAL_GOTRUE_URL
+  env.APP_ORIGIN = env.APP_ORIGIN || 'http://127.0.0.1:5173'
+  return env
+}
+
 const port = Number(process.env.API_PORT || 4174)
-const gotrueTarget = process.env.LOCAL_GOTRUE_URL
-const apiHandler = createHandler({
-  ...process.env,
-  APP_ORIGIN: process.env.APP_ORIGIN || 'http://127.0.0.1:5173',
-})
+const runtimeEnv = sanitizeCloudEnv(process.env)
+const apiHandler = createHandler(runtimeEnv)
 
 createServer(async (req, res) => {
-  // In local Docker dev, route /auth/v1/* to standalone GoTrue (which mounts routes at /).
-  if (gotrueTarget && req.url?.startsWith('/auth/v1/')) {
-    try {
-      const targetUrl = gotrueTarget + req.url.slice('/auth/v1'.length)
-      const chunks = []
-      for await (const chunk of req) chunks.push(chunk)
-      const headers = {}
-      if (req.headers['content-type']) headers['content-type'] = req.headers['content-type']
-      if (req.headers.apikey) headers.apikey = req.headers.apikey
-      if (req.headers.authorization) headers.authorization = req.headers.authorization
-      const upstream = await fetch(targetUrl, {
-        method: req.method,
-        headers,
-        body: ['GET', 'HEAD'].includes(req.method || 'GET') ? undefined : Buffer.concat(chunks),
-      })
-      res.statusCode = upstream.status
-      const ct = upstream.headers.get('content-type')
-      if (ct) res.setHeader('Content-Type', ct)
-      res.end(Buffer.from(await upstream.arrayBuffer()))
-    } catch {
-      res.statusCode = 502
-      res.setHeader('Content-Type', 'application/json; charset=utf-8')
-      res.end(JSON.stringify({ error: 'Local Auth service unavailable' }))
-    }
-    return
-  }
   await apiHandler(req, res)
-}).listen(port, '127.0.0.1', () => console.log('Softlab API listening on loopback port', port))
+}).listen(port, '127.0.0.1', () => {
+  const cloudStatus = runtimeEnv.DATABASE_URL ? 'Supabase Cloud configured' : 'local-only (Supabase Cloud not configured)'
+  console.log(`Softlab Node API listening on 127.0.0.1:${port} (${cloudStatus})`)
+})

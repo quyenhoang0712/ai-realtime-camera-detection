@@ -1,0 +1,333 @@
+import type { PipAnimationId } from '../types'
+import { SPRING_PRESETS, stepSpring, type SpringState } from '../animation/spring'
+import {
+  findSpatialPath,
+  type SpatialAnchorId,
+  type TerminalSpatialMap,
+} from './terminalEnvironment'
+
+export type LocomotionMode =
+  | 'resting'
+  | 'walking'
+  | 'running'
+  | 'jumping'
+  | 'climbing'
+  | 'sliding'
+  | 'peeking'
+  | 'sitting'
+  | 'sleeping'
+  | 'hiding'
+
+export interface SpatialMotionSnapshot {
+  x: number
+  y: number
+  facing: 1 | -1
+  currentAnchor: SpatialAnchorId
+  targetAnchor: SpatialAnchorId
+  path: SpatialAnchorId[]
+  mode: LocomotionMode
+  isMoving: boolean
+  wallTiltDeg: number
+  behindFrame: boolean
+}
+
+interface SegmentPlan {
+  from: SpatialAnchorId
+  to: SpatialAnchorId
+  startX: number
+  startY: number
+  endX: number
+  endY: number
+  mode: LocomotionMode
+  durationSec: number
+  elapsedSec: number
+  jumpHeight: number
+}
+
+/**
+ * Phase 3: Spatial Movement Engine.
+ * Combines BFS graph pathfinding over Terminal anchors with spring-smoothed coordinates,
+ * parabolic jump trajectories (anticipation -> arc -> landing), wall climbing, sliding,
+ * peeking, sitting, and pointer dodge.
+ *
+ * Strictly decoupled from ML: receives high-level navigation targets and drives
+ * physical locomotion + matching animation hints.
+ */
+export class PipSpatialMovementEngine {
+  private xSpring: SpringState = { value: 260, velocity: 0 }
+  private ySpring: SpringState = { value: -22, velocity: 0 }
+  private currentAnchor: SpatialAnchorId = 'top_right'
+  private targetAnchor: SpatialAnchorId = 'top_right'
+  private activePath: SpatialAnchorId[] = ['top_right']
+  private segmentQueue: SpatialAnchorId[] = []
+  private segment: SegmentPlan | null = null
+  private mode: LocomotionMode = 'sitting'
+  private facing: 1 | -1 = -1
+  private wallTiltDeg = 0
+  private behindFrame = false
+  private onArriveCallback: (() => void) | null = null
+  private initialized = false
+
+  syncMap(map: TerminalSpatialMap): void {
+    if (!this.initialized) {
+      const start = map.anchors[this.currentAnchor]
+      this.xSpring = { value: start.x, velocity: 0 }
+      this.ySpring = { value: start.y, velocity: 0 }
+      this.initialized = true
+      return
+    }
+    // Keep anchored position aligned when Terminal resizes
+    if (!this.segment) {
+      const a = map.anchors[this.currentAnchor]
+      this.xSpring.value = a.x
+      this.ySpring.value = a.y
+    } else {
+      const dest = map.anchors[this.segment.to]
+      this.segment.endX = dest.x
+      this.segment.endY = dest.y
+    }
+  }
+
+  getCurrentAnchor(): SpatialAnchorId {
+    return this.currentAnchor
+  }
+
+  isMoving(): boolean {
+    return this.segment !== null || this.segmentQueue.length > 0
+  }
+
+  navigateTo(
+    destination: SpatialAnchorId,
+    map: TerminalSpatialMap,
+    opts?: {
+      urgent?: boolean
+      reducedMotion?: boolean
+      onArrive?: () => void
+    },
+  ): { animationHint: PipAnimationId; path: SpatialAnchorId[] } {
+    this.syncMap(map)
+    const path = findSpatialPath(this.currentAnchor, destination, map.neighbors)
+    this.targetAnchor = destination
+    this.activePath = path
+    this.onArriveCallback = opts?.onArrive ?? null
+
+    // Reduced motion: snap gently to destination without multi-hop travel
+    if (opts?.reducedMotion || path.length <= 1) {
+      const dest = map.anchors[destination]
+      this.currentAnchor = destination
+      this.segment = null
+      this.segmentQueue = []
+      this.xSpring = { value: dest.x, velocity: 0 }
+      this.ySpring = { value: dest.y, velocity: 0 }
+      this.applyAnchorPosture(destination, map)
+      const cb = this.onArriveCallback
+      this.onArriveCallback = null
+      cb?.()
+      return { animationHint: this.idleAnimationForAnchor(destination), path }
+    }
+
+    this.segmentQueue = path.slice(1)
+    const anim = this.startNextSegment(map, Boolean(opts?.urgent))
+    return { animationHint: anim, path }
+  }
+
+  /**
+   * Playful mouse-dodge: if cursor rushes within 42px of PIP while resting,
+   * hop to a safe neighboring anchor away from the pointer.
+   */
+  tryDodgePointer(
+    pointerLocalX: number,
+    pointerLocalY: number,
+    map: TerminalSpatialMap,
+    reducedMotion: boolean,
+  ): { dodged: boolean; animationHint?: PipAnimationId } {
+    if (reducedMotion || this.isMoving() || this.mode === 'sleeping') {
+      return { dodged: false }
+    }
+    const dx = this.xSpring.value - pointerLocalX
+    const dy = this.ySpring.value - pointerLocalY
+    const dist = Math.hypot(dx, dy)
+    if (dist > 40) return { dodged: false }
+
+    const neighbors = map.neighbors[this.currentAnchor] ?? []
+    let best: SpatialAnchorId | null = null
+    let bestDist = dist
+    for (const cand of neighbors) {
+      const a = map.anchors[cand]
+      if (!a.safeRest) continue
+      const d = Math.hypot(a.x - pointerLocalX, a.y - pointerLocalY)
+      if (d > bestDist + 24) {
+        bestDist = d
+        best = cand
+      }
+    }
+    if (!best) return { dodged: false }
+
+    const res = this.navigateTo(best, map, { urgent: true, reducedMotion })
+    return { dodged: true, animationHint: res.animationHint }
+  }
+
+  step(
+    dtSec: number,
+    map: TerminalSpatialMap,
+    reducedMotion: boolean,
+  ): { snapshot: SpatialMotionSnapshot; animationEvent: PipAnimationId | null } {
+    this.syncMap(map)
+    let animationEvent: PipAnimationId | null = null
+
+    if (this.segment) {
+      this.segment.elapsedSec += dtSec
+      const u = Math.min(1, this.segment.elapsedSec / Math.max(0.05, this.segment.durationSec))
+
+      // Smooth S-curve progress for walking/climbing, anticipation+arc for jumping
+      let targetX = this.segment.startX + (this.segment.endX - this.segment.startX) * u
+      let targetY = this.segment.startY + (this.segment.endY - this.segment.startY) * u
+
+      if (this.segment.mode === 'jumping') {
+        // Parabolic jump arc with brief 15% crouch anticipation
+        const airU = u < 0.15 ? 0 : (u - 0.15) / 0.85
+        targetX = this.segment.startX + (this.segment.endX - this.segment.startX) * airU
+        const linearY = this.segment.startY + (this.segment.endY - this.segment.startY) * airU
+        const arc = 4 * this.segment.jumpHeight * airU * (1 - airU)
+        targetY = linearY - arc
+      }
+
+      if (reducedMotion) {
+        this.xSpring = { value: targetX, velocity: 0 }
+        this.ySpring = { value: targetY, velocity: 0 }
+      } else {
+        const springCfg = this.segment.mode === 'running' ? SPRING_PRESETS.snappy : SPRING_PRESETS.organic
+        this.xSpring = stepSpring(this.xSpring, targetX, dtSec, springCfg)
+        this.ySpring = stepSpring(this.ySpring, targetY, dtSec, springCfg)
+      }
+
+      if (u >= 1) {
+        const landedFromJump = this.segment.mode === 'jumping'
+        this.currentAnchor = this.segment.to
+        this.segment = null
+
+        if (this.segmentQueue.length > 0) {
+          animationEvent = this.startNextSegment(map, false)
+        } else {
+          this.applyAnchorPosture(this.currentAnchor, map)
+          animationEvent = landedFromJump ? 'landing' : this.idleAnimationForAnchor(this.currentAnchor)
+          const cb = this.onArriveCallback
+          this.onArriveCallback = null
+          cb?.()
+        }
+      }
+    } else {
+      const anchor = map.anchors[this.currentAnchor]
+      if (reducedMotion) {
+        this.xSpring = { value: anchor.x, velocity: 0 }
+        this.ySpring = { value: anchor.y, velocity: 0 }
+      } else {
+        this.xSpring = stepSpring(this.xSpring, anchor.x, dtSec, SPRING_PRESETS.gentle)
+        this.ySpring = stepSpring(this.ySpring, anchor.y, dtSec, SPRING_PRESETS.gentle)
+      }
+    }
+
+    return {
+      snapshot: this.getSnapshot(),
+      animationEvent,
+    }
+  }
+
+  getSnapshot(): SpatialMotionSnapshot {
+    return {
+      x: Number(this.xSpring.value.toFixed(2)),
+      y: Number(this.ySpring.value.toFixed(2)),
+      facing: this.facing,
+      currentAnchor: this.currentAnchor,
+      targetAnchor: this.targetAnchor,
+      path: [...this.activePath],
+      mode: this.mode,
+      isMoving: this.isMoving(),
+      wallTiltDeg: this.wallTiltDeg,
+      behindFrame: this.behindFrame,
+    }
+  }
+
+  private startNextSegment(map: TerminalSpatialMap, urgent: boolean): PipAnimationId {
+    const nextId = this.segmentQueue.shift()!
+    const fromA = map.anchors[this.currentAnchor]
+    const toA = map.anchors[nextId]
+    const dx = toA.x - fromA.x
+    const dy = toA.y - fromA.y
+    const dist = Math.hypot(dx, dy)
+
+    if (Math.abs(dx) > 4) {
+      this.facing = dx >= 0 ? 1 : -1
+    }
+
+    let segMode: LocomotionMode = urgent ? 'running' : 'walking'
+    let jumpHeight = 0
+    this.wallTiltDeg = 0
+    this.behindFrame = toA.surface === 'behind'
+
+    if (toA.surface === 'left_wall' || toA.surface === 'right_wall' || fromA.surface === 'left_wall' || fromA.surface === 'right_wall') {
+      if (Math.abs(dy) > Math.abs(dx) * 0.7) {
+        segMode = dy > 30 ? 'sliding' : 'climbing'
+        this.wallTiltDeg = toA.surface === 'left_wall' || fromA.surface === 'left_wall' ? 14 : -14
+      } else {
+        segMode = 'jumping'
+        jumpHeight = Math.min(44, Math.max(18, dist * 0.22))
+      }
+    } else if (Math.abs(dy) > 26 || toA.surface === 'peek_top') {
+      segMode = 'jumping'
+      jumpHeight = Math.min(48, Math.max(20, dist * 0.24))
+    }
+
+    const speedPxPerSec = segMode === 'running' ? 290 : segMode === 'sliding' ? 240 : segMode === 'jumping' ? 250 : 165
+    const durationSec = Math.max(0.32, Math.min(1.65, dist / speedPxPerSec))
+
+    this.mode = segMode
+    this.segment = {
+      from: this.currentAnchor,
+      to: nextId,
+      startX: this.xSpring.value,
+      startY: this.ySpring.value,
+      endX: toA.x,
+      endY: toA.y,
+      mode: segMode,
+      durationSec,
+      elapsedSec: 0,
+      jumpHeight,
+    }
+
+    if (segMode === 'jumping') return 'jump'
+    if (segMode === 'running') return 'running'
+    if (segMode === 'climbing') return 'climbing'
+    if (segMode === 'sliding') return 'sliding'
+    return 'walking'
+  }
+
+  private applyAnchorPosture(anchorId: SpatialAnchorId, map: TerminalSpatialMap): void {
+    const a = map.anchors[anchorId]
+    this.behindFrame = a.surface === 'behind'
+    if (a.surface === 'left_wall') {
+      this.wallTiltDeg = 12
+      this.mode = 'peeking'
+    } else if (a.surface === 'right_wall') {
+      this.wallTiltDeg = -12
+      this.mode = 'peeking'
+    } else if (a.surface === 'peek_top') {
+      this.wallTiltDeg = 0
+      this.mode = 'peeking'
+    } else if (a.surface === 'behind') {
+      this.wallTiltDeg = -8
+      this.mode = 'hiding'
+    } else {
+      this.wallTiltDeg = 0
+      this.mode = 'sitting'
+    }
+  }
+
+  private idleAnimationForAnchor(anchorId: SpatialAnchorId): PipAnimationId {
+    if (anchorId === 'title_peek') return 'peek'
+    if (anchorId === 'behind_edge') return 'hiding'
+    if (anchorId === 'left_mid' || anchorId === 'right_mid') return 'hanging'
+    if (anchorId === 'bottom_left' || anchorId === 'bottom_right') return 'sitting'
+    return 'idle'
+  }
+}

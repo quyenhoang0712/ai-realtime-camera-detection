@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { build } from 'esbuild'
+
+const { outputFiles } = await build({
+  stdin: {
+    contents: `
+      export * from './src/pip/tutor/knowledgeBase';
+      export * from './src/pip/tutor/intentClassifier';
+      export * from './src/pip/tutor/errorCorrector';
+      export * from './src/pip/tutor/knowledgeTracing';
+      export * from './src/pip/tutor/adaptiveTutor';
+      export * from './src/pip/tutor/lessons';
+      export * from './src/pip/tutor/tutorEngine';
+    `,
+    resolveDir: process.cwd(),
+  },
+  bundle: true,
+  write: false,
+  format: 'esm',
+})
+
+const {
+  TERMINAL_KNOWLEDGE_BASE,
+  classifyTutorIntent,
+  getIntentModelMetadata,
+  analyzeAndCorrectCommand,
+  damerauLevenshteinDistance,
+  PipKnowledgeTracer,
+  AdaptiveTeachingEngine,
+  INTERACTIVE_LESSONS,
+  PipTutorEngine,
+} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
+
+test('Python vs Browser TF-IDF Logistic Regression inference matches 100% across all 25 parity cases', () => {
+  const parityPath = path.resolve(process.cwd(), '../ml/pip_tutor/data/parity_cases.json')
+  const cases = JSON.parse(fs.readFileSync(parityPath, 'utf-8'))
+  assert.equal(cases.length, 25)
+
+  for (const item of cases) {
+    const actual = classifyTutorIntent(item.input)
+    assert.equal(
+      actual.intent,
+      item.expected.intent,
+      `intent mismatch for "${item.input}": browser=${actual.intent} vs python=${item.expected.intent}`,
+    )
+    assert.equal(actual.rejected, item.expected.rejected)
+    assert.ok(
+      Math.abs(actual.confidence - item.expected.confidence) < 0.001,
+      `confidence drift for "${item.input}": browser=${actual.confidence} vs python=${item.expected.confidence}`,
+    )
+  }
+
+  const meta = getIntentModelMetadata()
+  assert.equal(meta.modelVersion, 'pip-intent-v1.0')
+  assert.equal(meta.labelCount, 12)
+})
+
+test('Command Error Corrector distinguishes typo, syntax, missing_arg, offline_target, and unsupported without auto-executing', () => {
+  assert.equal(damerauLevenshteinDistance('hepl', 'help'), 1)
+
+  const typo1 = analyzeAndCorrectCommand('hepl')
+  assert.equal(typo1.kind, 'typo')
+  assert.equal(typo1.suggestedCommand, 'help')
+  assert.equal(typo1.requiresConfirmation, true)
+
+  const typo2 = analyzeAndCorrectCommand('joinrom 01')
+  assert.equal(typo2.kind, 'typo')
+  assert.equal(typo2.suggestedCommand, 'joinroom 01')
+
+  const syntax1 = analyzeAndCorrectCommand('joinroom01')
+  assert.equal(syntax1.kind, 'syntax')
+  assert.equal(syntax1.suggestedCommand, 'joinroom 01')
+
+  const syntax2 = analyzeAndCorrectCommand('lang vn')
+  assert.equal(syntax2.kind, 'syntax')
+  assert.equal(syntax2.suggestedCommand, 'lang vi')
+
+  const missing = analyzeAndCorrectCommand('pip feedback')
+  assert.equal(missing.kind, 'missing_arg')
+  assert.equal(missing.suggestedCommand, 'pip feedback good')
+
+  const offline = analyzeAndCorrectCommand('joinroom 02')
+  assert.equal(offline.kind, 'offline_target')
+  assert.equal(offline.suggestedCommand, 'joinroom 01')
+
+  const unsupported = analyzeAndCorrectCommand('sudo rm -rf /')
+  assert.equal(unsupported.kind, 'unsupported')
+  assert.equal(unsupported.suggestedCommand, null)
+})
+
+test('Bayesian Knowledge Tracing requires repeated independent successes for mastery and fades adaptive scaffolding', () => {
+  const bkt = new PipKnowledgeTracer()
+  const initial = bkt.getSkillMastery('basics')
+  // Single success must NOT immediately certify mastery
+  bkt.observe('basics', true, false)
+  assert.ok(bkt.getSkillMastery('basics') > initial)
+  assert.equal(bkt.isSkillMastered('basics'), false)
+  assert.equal(bkt.getEstimatedLevel(), 'Beginner')
+
+  // Repeated independent executions raise P(L) to mastery
+  bkt.observe('basics', true, false)
+  bkt.observe('basics', true, false)
+  bkt.observe('basics', true, false)
+  assert.equal(bkt.isSkillMastered('basics'), true)
+
+  // Adaptive teaching fades scaffolding when skill is mastered and user did not ask explicitly
+  const teach = new AdaptiveTeachingEngine()
+  const faded = teach.selectAction({
+    skillMastery: bkt.getSkillMastery('basics'),
+    overallMastery: bkt.getOverallMastery(),
+    recentErrorRate: 0,
+    interactionRate: 0.4,
+    idleRatio: 0.1,
+    isTutorialActive: 0,
+    explicitHelpAsked: 0,
+    independentRatio: 1,
+  })
+  assert.equal(faded.action, 'do_not_disturb')
+  assert.equal(faded.scaffoldingFaded, true)
+})
+
+test('9 interactive lessons and bilingual PIP Tutor Engine execute and verify live Terminal tasks', () => {
+  assert.equal(INTERACTIVE_LESSONS.length, 9)
+  assert.ok(TERMINAL_KNOWLEDGE_BASE.length >= 17)
+
+  const tutor = new PipTutorEngine()
+
+  // Natural language Vietnamese ask
+  const viAsk = tutor.ask('làm sao vào phòng 01', 'vi')
+  assert.equal(viAsk.intentPrediction.intent, 'room_navigation')
+  assert.equal(viAsk.suggestedCommand, 'joinroom 01')
+
+  // Out-of-domain rejection
+  const unk = tutor.ask('sudo rm -rf /', 'en')
+  assert.equal(unk.intentPrediction.intent, 'unknown_unsupported')
+  assert.equal(unk.suggestedCommand, null)
+
+  // Explain real command
+  const exp = tutor.explain('joinroom', 'en')
+  assert.ok(exp.lines.some(l => l.text.includes('joinroom [01|workspace|vision]')))
+
+  // Start lesson 1 and verify completion via live command observation
+  const l1 = tutor.openLesson('1', 'en')
+  assert.ok(l1.lines[0].text.includes('Lesson 1/9'))
+  const obs = tutor.observeTerminalExecution('about', false, 'en')
+  assert.equal(obs.lessonCompleted?.id, 'intro')
+  assert.deepEqual(tutor.getCompletedLessonIds(), ['intro'])
+
+  // Persistence round-trip
+  const exported = tutor.exportState()
+  const restored = new PipTutorEngine()
+  assert.equal(restored.importState(exported), true)
+  assert.deepEqual(restored.getCompletedLessonIds(), ['intro'])
+})

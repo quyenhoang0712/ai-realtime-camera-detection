@@ -1,51 +1,272 @@
 import { useSyncExternalStore } from 'react'
 import type { PublicControls, ToolSwitch } from './controlTypes'
+import {
+  classifyFetchFailure,
+  computeBackoffDelayMs,
+  detectRuntimeMode,
+  type RuntimeMode,
+  type ServiceHealthReport,
+} from './serviceHealth'
 
-type Snapshot = { controls: PublicControls; revision: number; state: 'loading' | 'ready' | 'error' }
-let snapshot: Snapshot = { controls: {}, revision: -1, state: 'loading' }
-const listeners = new Set<() => void>()
-let timer = 0
-let sequence = 0
+export type PublicControlsSnapshot = {
+  controls: PublicControls
+  revision: number
+  state: 'loading' | 'ready' | 'local' | 'lite' | 'error'
+  health: ServiceHealthReport
+}
 
-export async function refreshPublicControls() {
-  const request = ++sequence
-  try {
-    const response = await fetch('/api/site/config', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(8000) })
-    if (!response.ok) throw new Error()
-    const { controls, revision } = await response.json()
-    if (!controls || !Number.isInteger(revision)) throw new Error()
-    if (request !== sequence || (snapshot.state === 'ready' && snapshot.revision === revision)) return
-    snapshot = { state: 'ready', controls, revision }
-  } catch {
-    if (request !== sequence || snapshot.state === 'error') return
-    snapshot = { ...snapshot, state: 'error' }
+const RUNTIME_MODE: RuntimeMode = detectRuntimeMode(
+  typeof import.meta !== 'undefined' ? (import.meta as { env?: Record<string, unknown> }).env as { PROD?: boolean; VITE_SOFTLAB_MODE?: string } : undefined,
+)
+
+function initialHealth(): ServiceHealthReport {
+  const isLite = RUNTIME_MODE === 'lite'
+  return {
+    mode: RUNTIME_MODE,
+    frontend: 'online',
+    pipMl: 'online',
+    api: isLite ? 'disabled' : 'checking',
+    database: isLite ? 'disabled' : 'unknown',
+    supabase: isLite ? 'disabled' : 'unknown',
+    analytics: isLite ? 'disabled' : 'offline',
+    adminAvailable: false,
+    analyticsAvailable: false,
+    consecutiveFailures: 0,
+    nextRetryMs: isLite ? 0 : 30_000,
+    lastErrorKind: 'none',
+    lastCheckedAt: 0,
   }
+}
+
+let snapshot: PublicControlsSnapshot = {
+  controls: {},
+  revision: -1,
+  state: RUNTIME_MODE === 'lite' ? 'lite' : 'loading',
+  health: initialHealth(),
+}
+
+const listeners = new Set<() => void>()
+let retryTimer = 0
+let sequence = 0
+let inFlight = false
+
+function emit() {
   listeners.forEach(listener => listener())
 }
-function whenVisible() {
-  if (!document.hidden) void refreshPublicControls()
+
+function scheduleNextCheck() {
+  if (typeof window === 'undefined') return
+  window.clearTimeout(retryTimer)
+  retryTimer = 0
+  if (!listeners.size || document.hidden || snapshot.health.mode === 'lite' || snapshot.state === 'local') return
+
+  const delay = computeBackoffDelayMs(snapshot.health.consecutiveFailures)
+  retryTimer = window.setTimeout(() => {
+    retryTimer = 0
+    if (!document.hidden && listeners.size) {
+      void refreshPublicControls()
+    }
+  }, delay)
 }
+
+export async function refreshPublicControls(manual = false) {
+  if (snapshot.health.mode === 'lite' && !manual) return
+  if (inFlight && !manual) return
+
+  const request = ++sequence
+  inFlight = true
+  const now = Date.now()
+
+  try {
+    const response = await fetch('/api/site/config', {
+      cache: 'no-store',
+      credentials: 'omit',
+      signal: AbortSignal.timeout(3500),
+    })
+
+    if (!response.ok) {
+      // Vite proxy returns plain-text/empty 500/502/503/504 when API server is unreachable;
+      // Node API returns JSON with code 'CLOUD_NOT_CONFIGURED' when Supabase Cloud is not configured yet,
+      // or a JSON 503 when Cloud DB is temporarily unreachable.
+      const contentType = response.headers.get('content-type') ?? ''
+      const errBody = contentType.includes('application/json') ? await response.json().catch(() => null) : null
+      if (errBody?.code === 'CLOUD_NOT_CONFIGURED') {
+        if (request !== sequence) return
+        snapshot = {
+          ...snapshot,
+          state: 'local',
+          health: {
+            ...snapshot.health,
+            api: 'online',
+            database: 'unconfigured',
+            supabase: 'unconfigured',
+            analytics: 'disabled',
+            adminAvailable: false,
+            analyticsAvailable: false,
+            consecutiveFailures: 0,
+            nextRetryMs: 0,
+            lastErrorKind: 'none',
+            lastCheckedAt: now,
+          },
+        }
+        emit()
+        return
+      }
+      const isDegraded = Boolean(errBody) && response.status >= 500 && response.status !== 502 && response.status !== 504
+      const failures = snapshot.health.consecutiveFailures + 1
+      if (request !== sequence) return
+      snapshot = {
+        ...snapshot,
+        state: 'error',
+        health: {
+          ...snapshot.health,
+          api: isDegraded ? 'degraded' : 'offline',
+          database: 'offline',
+          supabase: 'offline',
+          analytics: 'offline',
+          adminAvailable: false,
+          analyticsAvailable: false,
+          consecutiveFailures: failures,
+          nextRetryMs: computeBackoffDelayMs(failures),
+          lastErrorKind: isDegraded ? 'server_error' : 'connection_refused',
+          lastCheckedAt: now,
+        },
+      }
+      emit()
+      return
+    }
+
+    const body = await response.json().catch(() => null)
+    const controls = body?.controls
+    const revision = body?.revision
+    if (!controls || !Number.isInteger(revision)) {
+      const failures = snapshot.health.consecutiveFailures + 1
+      if (request !== sequence) return
+      snapshot = {
+        ...snapshot,
+        state: 'error',
+        health: {
+          ...snapshot.health,
+          api: 'degraded',
+          database: 'unknown',
+          supabase: 'unknown',
+          analytics: 'offline',
+          adminAvailable: false,
+          analyticsAvailable: false,
+          consecutiveFailures: failures,
+          nextRetryMs: computeBackoffDelayMs(failures),
+          lastErrorKind: 'invalid_payload',
+          lastCheckedAt: now,
+        },
+      }
+      emit()
+      return
+    }
+
+    if (request !== sequence) return
+    // Healthy recovery! Reset backoff cleanly.
+    snapshot = {
+      state: 'ready',
+      controls,
+      revision,
+      health: {
+        ...snapshot.health,
+        api: 'online',
+        database: 'online',
+        supabase: 'online',
+        analytics: 'online',
+        adminAvailable: true,
+        analyticsAvailable: true,
+        consecutiveFailures: 0,
+        nextRetryMs: 30_000,
+        lastErrorKind: 'none',
+        lastCheckedAt: now,
+      },
+    }
+    emit()
+  } catch (err) {
+    if (request !== sequence) return
+    const errKind = classifyFetchFailure(err)
+    const failures = snapshot.health.consecutiveFailures + 1
+    snapshot = {
+      ...snapshot,
+      state: 'error',
+      health: {
+        ...snapshot.health,
+        api: errKind === 'timeout' ? 'timeout' : 'offline',
+        database: 'offline',
+        supabase: 'offline',
+        analytics: 'offline',
+        adminAvailable: false,
+        analyticsAvailable: false,
+        consecutiveFailures: failures,
+        nextRetryMs: computeBackoffDelayMs(failures),
+        lastErrorKind: errKind,
+        lastCheckedAt: now,
+      },
+    }
+    emit()
+  } finally {
+    inFlight = false
+    scheduleNextCheck()
+  }
+}
+
+function onVisibilityOrOnline() {
+  if (document.hidden) {
+    window.clearTimeout(retryTimer)
+    retryTimer = 0
+    return
+  }
+  // Avoid hammering when already backed off unless browser just came back online
+  if (snapshot.health.consecutiveFailures === 0 || Date.now() - snapshot.health.lastCheckedAt >= snapshot.health.nextRetryMs) {
+    void refreshPublicControls()
+  } else {
+    scheduleNextCheck()
+  }
+}
+
+function onBrowserOnline() {
+  if (!document.hidden && snapshot.health.mode !== 'lite') {
+    void refreshPublicControls(true)
+  }
+}
+
 function subscribe(listener: () => void) {
-  if (!listeners.size) {
-    whenVisible()
-    timer = window.setInterval(whenVisible, 30000)
-    window.addEventListener('focus', whenVisible)
-    document.addEventListener('visibilitychange', whenVisible)
+  if (!listeners.size && typeof window !== 'undefined') {
+    if (snapshot.health.mode !== 'lite') {
+      void refreshPublicControls()
+    }
+    window.addEventListener('online', onBrowserOnline)
+    document.addEventListener('visibilitychange', onVisibilityOrOnline)
   }
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
-    if (!listeners.size) {
-      clearInterval(timer)
-      window.removeEventListener('focus', whenVisible)
-      document.removeEventListener('visibilitychange', whenVisible)
+    if (!listeners.size && typeof window !== 'undefined') {
+      window.clearTimeout(retryTimer)
+      retryTimer = 0
+      window.removeEventListener('online', onBrowserOnline)
+      document.removeEventListener('visibilitychange', onVisibilityOrOnline)
     }
   }
 }
+
 export const usePublicControls = () => useSyncExternalStore(subscribe, () => snapshot)
-export function workspaceAvailable(config: Snapshot) {
-  return config.state === 'ready' && !config.controls.maintenance && config.controls.node_01 !== false
+
+export function getServiceHealth(): ServiceHealthReport {
+  return snapshot.health
 }
+
+export function workspaceAvailable(config: PublicControlsSnapshot) {
+  // Room 01 (3D Studio, Hand Tracking & AR) runs 100% client-side with zero backend calls.
+  // Only lock Room 01 if the backend explicitly sets maintenance=true or node_01=false.
+  if (config.state === 'ready') {
+    return !config.controls.maintenance && config.controls.node_01 !== false
+  }
+  return true
+}
+
 export function toolAvailable(controls: PublicControls, id: string) {
   return controls[id as ToolSwitch] !== false
 }

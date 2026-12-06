@@ -15,7 +15,6 @@ import {
 } from 'lucide-react'
 import { switches } from '../../../camera/vision/gestures'
 import { translateEffectName, useVision, type MonitorTab } from './VisionContext'
-import { MjGuide } from './MjGuide'
 import { PipelineTab } from './tabs/PipelineTab'
 import { TrackingTab } from './tabs/TrackingTab'
 import { SystemTab } from './tabs/SystemTab'
@@ -45,14 +44,12 @@ export function WorkspaceModal() {
   const previewVideoRef = useRef<HTMLVideoElement>(null)
   const overlayElRef = useRef<HTMLCanvasElement | null>(null)
   const [copiedLink, setCopiedLink] = useState(false)
-  const [mjStudioOpen, setMjStudioOpen] = useState(true)
   const [controlsOpen, setControlsOpen] = useState(() =>
     typeof window === 'undefined' ? true : window.innerWidth > 660,
   )
   const { state, canSwitchCamera, start, stop, switchCamera } = webcam
   const live = state.status === 'live'
   const requesting = state.status === 'requesting'
-  const trackingStarting = requesting || (live && settings.tracking && telemetry.modelStatus === 'loading')
   const stream = live ? state.stream : null
   const effectLabel = translateEffectName(telemetry.activeEffect, t)
 
@@ -311,41 +308,6 @@ export function WorkspaceModal() {
           <LockKeyhole size={14} aria-hidden="true" />
           {t.camera.privacyNotice}
         </p>
-        <MjGuide
-          context="studio"
-          open={mjStudioOpen}
-          onOpenChange={setMjStudioOpen}
-          working={trackingStarting}
-          message={
-            trackingStarting
-              ? (lang === 'vi'
-                  ? 'MJ đang khởi động camera và mô hình nhận diện tay, đợi chút nhé.'
-                  : 'MJ is starting up the camera and hand tracking, one moment.')
-              : state.status === 'error'
-                ? (lang === 'vi'
-                    ? 'Không mở được webcam — kiểm tra quyền trình duyệt rồi thử lại trong tab Camera.'
-                    : 'Webcam failed to start — check browser permissions and retry in the Camera tab.')
-                : !live
-                  ? (lang === 'vi'
-                      ? 'Vào tab Camera để bật webcam, rồi mở tab Tracking xem kết quả.'
-                      : 'Use the Camera tab to turn on your webcam, then open Tracking.')
-                  : telemetry.modelStatus === 'error'
-                    ? (lang === 'vi'
-                        ? 'Nhận diện tay gặp lỗi — hãy thử tải lại mô hình hoặc xem tab Tracking.'
-                        : 'Hand tracking ran into an error — retry the model or check Tracking.')
-                    : (lang === 'vi'
-                        ? 'Camera đang chạy — mở tab Tracking để xem bàn tay, ngón tay và FPS.'
-                        : 'Camera is live — open the Tracking tab to view hands, fingers, and FPS.')
-          }
-          actions={[
-            ...(activeTab !== 'camera' && !live
-              ? [{ label: lang === 'vi' ? 'Mở tab Camera' : 'Camera tab', variant: 'primary' as const, onSelect: () => setActiveTab('camera') }]
-              : []),
-            ...(activeTab !== 'tracking'
-              ? [{ label: lang === 'vi' ? 'Xem tab Tracking' : 'Tracking tab', variant: live ? 'primary' as const : 'secondary' as const, onSelect: () => setActiveTab('tracking') }]
-              : []),
-          ]}
-        />
       </footer>
     </dialog>
   )

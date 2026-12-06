@@ -1,5 +1,7 @@
+import { getServiceHealth } from '../config/publicControls'
 import { getSessionIdentity, SYSTEM_CONFIG } from '../config/system'
 import { getDictionary, type Lang } from '../i18n'
+import { autocompletePipCommand } from '../pip/commands/pipCommands'
 import { formatNodesSummary, isRoomAvailable, ROOM_REGISTRY, resolveRoomTarget, type RoomId } from '../rooms/registry'
 
 export type TerminalTone = 'default' | 'muted' | 'sage' | 'sand' | 'amber' | 'error'
@@ -16,6 +18,7 @@ export type CommandResult =
   | { kind: 'clear' }
   | { kind: 'room-selector' }
   | { kind: 'back' }
+  | { kind: 'pip'; args: string[] }
   | { kind: 'set-lang'; lang: Lang; lines: Omit<TerminalLine, 'id'>[] }
   | { kind: 'enter'; roomId: RoomId; lines: Omit<TerminalLine, 'id'>[] }
 
@@ -80,6 +83,10 @@ export function autocompleteCommand(raw: string): string {
     return raw
   }
 
+  if (trimmed.startsWith('pip ')) {
+    return autocompletePipCommand(trimmed) ?? raw
+  }
+
   const exactMatch = TOP_LEVEL_COMMANDS.find(cmd => cmd === trimmed)
   if (exactMatch === 'enter') return 'enter workspace'
   if (exactMatch) return exactMatch
@@ -89,7 +96,7 @@ export function autocompleteCommand(raw: string): string {
 }
 
 export function getInlineSuggestion(raw: string): string {
-  if (!raw || /\s$/.test(raw) && !/^(joinroom|enterroom|enter|cd|lang)\s$/i.test(raw)) return ''
+  if (!raw || /\s$/.test(raw) && !/^(joinroom|enterroom|enter|cd|lang|pip(?:\s+\S+)*)\s$/i.test(raw)) return ''
   const completed = autocompleteCommand(raw)
   const lowerRaw = raw.trimStart().toLowerCase()
   if (completed.toLowerCase().startsWith(lowerRaw) && completed.length > lowerRaw.length) {
@@ -311,6 +318,43 @@ export function runTerminalCommand(
           },
         ],
       }
+
+    case 'status': {
+      const h = getServiceHealth()
+      const room01Online = rooms[0]?.status === 'active'
+      const fmt = (v: string) => v
+      const statusLines: Omit<TerminalLine, 'id'>[] = [
+        { text: lang === 'vi' ? 'trạng thái dịch vụ softlab:' : 'softlab service status:', tone: 'sand' },
+        { text: `  mode        ${h.mode}`, tone: 'default' },
+        { text: `  frontend    ${fmt(h.frontend)}`, tone: 'sage' },
+        { text: `  pip_ml      ${fmt(h.pipMl)} (IndexedDB · client-side)`, tone: 'sage' },
+        {
+          text: `  room_01     ${room01Online ? (h.database === 'online' ? 'online' : 'online (local)') : 'offline'}`,
+          tone: room01Online ? 'sage' : 'amber',
+        },
+        { text: `  api         ${fmt(h.api)}`, tone: h.api === 'online' ? 'sage' : 'muted' },
+        { text: `  database    ${fmt(h.database)}`, tone: h.database === 'online' ? 'sage' : 'muted' },
+        { text: `  supabase    ${fmt(h.supabase)}`, tone: h.supabase === 'online' ? 'sage' : 'muted' },
+        { text: `  analytics   ${fmt(h.analytics)}`, tone: h.analytics === 'online' ? 'sage' : 'muted' },
+        {
+          text: `  admin       ${h.adminAvailable ? 'available' : h.database === 'unconfigured' ? 'unavailable (configure Supabase Cloud)' : 'unavailable (cloud offline)'}`,
+          tone: h.adminAvailable ? 'sage' : 'muted',
+        },
+      ]
+      if (h.mode !== 'lite' && h.consecutiveFailures > 0) {
+        statusLines.push({
+          text:
+            lang === 'vi'
+              ? `  backoff     thử lại sau ${Math.round(h.nextRetryMs / 1000)}s (lỗi liên tiếp: ${h.consecutiveFailures}, nguyên nhân: ${h.lastErrorKind})`
+              : `  backoff     next retry in ${Math.round(h.nextRetryMs / 1000)}s (failures: ${h.consecutiveFailures}, kind: ${h.lastErrorKind})`,
+          tone: 'muted',
+        })
+      }
+      return { kind: 'output', lines: statusLines }
+    }
+
+    case 'pip':
+      return { kind: 'pip', args: parts.slice(1) }
 
     case 'secret':
       return {

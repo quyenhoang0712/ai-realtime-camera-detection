@@ -22,6 +22,7 @@ import atlasUrl from '../../../camera/vision/particles.png'
 import { createCanvasSlots, resolveCanvasTarget, setCanvasSlot } from './canvasRouter'
 import type { WorkspaceId } from './interactions'
 import { localDaypart, type Daypart, type LightingMode } from '../../../scene/lighting'
+import { PIP_LIGHTING_EVENT } from '../../../pip/PipContext'
 
 export type MonitorTab = 'camera' | 'pipeline' | 'tracking' | 'system'
 export type ModelStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -237,6 +238,9 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
     lighting.preset === 'auto' ? watchLocalClock : manualClock,
     () => lighting.preset === 'auto' ? localDaypart(new Date()) : lighting.preset,
   )
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(PIP_LIGHTING_EVENT, { detail: daypart }))
+  }, [daypart])
   const [decorativePaused, setDecorativePaused] = useState(false)
   const [sceneMetrics, setSceneMetrics] = useState<SceneMetrics>(INITIAL_SCENE_METRICS)
   const [videoResolution, setVideoResolution] = useState<{ width: number; height: number }>({ width: 0, height: 0 })

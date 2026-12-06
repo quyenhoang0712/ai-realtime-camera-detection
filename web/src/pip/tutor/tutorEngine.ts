@@ -1,0 +1,653 @@
+import { groups, buildPipHelpLines, resolvePipPath } from '../commands/registry'
+import type { Lang } from '../../i18n'
+import { AdaptiveTeachingEngine, type TeachingActionId } from './adaptiveTutor'
+import { analyzeAndCorrectCommand, type CommandCorrectionResult } from './errorCorrector'
+import { classifyTutorIntent, getIntentModelMetadata, type IntentPrediction, type TutorIntentId } from './intentClassifier'
+import { getCommandKnowledge, TERMINAL_KNOWLEDGE_BASE, type SkillGroupId } from './knowledgeBase'
+import { ALL_SKILL_GROUPS, classifySkillFromCommand, PipKnowledgeTracer, type BktSnapshot } from './knowledgeTracing'
+import { findLesson, INTERACTIVE_LESSONS, type InteractiveLesson } from './lessons'
+import { TUTOR_STATE_TO_ANIMATION, type PipTutorAnimationState } from './tutorAnimations'
+import type { PipAnimationId } from '../types'
+
+export interface TutorResponse {
+  lines: { text: string; tone?: 'default' | 'muted' | 'sage' | 'sand' | 'amber' | 'error' }[]
+  suggestedCommand: string | null
+  tutorState: PipTutorAnimationState
+  animation: PipAnimationId
+  intentPrediction?: IntentPrediction
+  teachingAction?: TeachingActionId
+}
+
+export interface SerializedTutorState {
+  bkt: ReturnType<PipKnowledgeTracer['exportState']>
+  teaching: ReturnType<AdaptiveTeachingEngine['exportState']>
+  completedLessonIds: string[]
+  activeLessonId: string | null
+  tutorEnabled: boolean
+  recentOutcomes: boolean[]
+}
+
+const SKILL_LABELS: Record<SkillGroupId, { en: string; vi: string }> = {
+  basics: { en: 'Basics (help/about/clear)', vi: 'Cơ bản (help/about/clear)' },
+  navigation: { en: 'Navigation (ls/rooms/cd/back)', vi: 'Điều hướng (ls/rooms/cd/back)' },
+  rooms: { en: 'Room Access (joinroom/enterroom)', vi: 'Vào phòng 3D (joinroom/enterroom)' },
+  system: { en: 'System Info (neofetch/history/lang)', vi: 'Hệ thống (neofetch/history/lang)' },
+  pip_ml: { en: 'PIP & ML (pip commands)', vi: 'Trợ lý PIP & ML' },
+  error_recovery: { en: 'Error Recovery', vi: 'Xử lý & sửa lỗi' },
+}
+
+function extractMentionedCommand(query: string): string | null {
+  const lower = query.toLowerCase()
+  const ordered = [...TERMINAL_KNOWLEDGE_BASE].sort((a, b) => b.command.length - a.command.length)
+  for (const entry of ordered) {
+    const re = new RegExp(`\\b${entry.command}\\b`, 'i')
+    if (re.test(lower)) return entry.command
+  }
+  if (/tiếng việt|tieng viet|vietnamese/.test(lower)) return 'lang vi'
+  if (/tiếng anh|tieng anh|english/.test(lower)) return 'lang en'
+  if (/phòng 0?1|phong 0?1|room 0?1|workspace|vision|hand tracking|camera/.test(lower)) return 'joinroom 01'
+  if (/phòng|phong|room/.test(lower)) return 'rooms'
+  if (/lịch sử|lich su|history/.test(lower)) return 'history'
+  if (/xóa màn|xoa man|clear/.test(lower)) return 'clear'
+  if (/debug|dashboard|linucb/.test(lower)) return 'pip debug'
+  if (/bài học|bai hoc|lesson|tutorial|người mới|nguoi moi/.test(lower)) return 'pip lesson'
+  return null
+}
+
+function defaultCommandForIntent(intent: TutorIntentId): string | null {
+  switch (intent) {
+    case 'room_navigation':
+      return 'joinroom 01'
+    case 'beginner_tutorial':
+      return 'pip lesson 1'
+    case 'contextual_recommendation':
+      return 'pip suggest'
+    case 'advanced_usage':
+      return 'pip debug'
+    case 'feature_discovery':
+      return 'about'
+    case 'error_recognition':
+      return 'rooms'
+    case 'command_identification':
+    case 'natural_language_request':
+    case 'command_explanation':
+    case 'command_syntax':
+      return 'help'
+    case 'typo_correction':
+      return 'help'
+    case 'unknown_unsupported':
+      return null
+  }
+}
+
+/**
+ * Phase 8: PIP Intelligent Terminal Tutor Engine.
+ * Integrates:
+ *   - Trained Browser TF-IDF Logistic Regression Intent Classifier
+ *   - Damerau-Levenshtein Command Error Corrector (never auto-executes)
+ *   - Bayesian Knowledge Tracing (BKT)
+ *   - Adaptive LinUCB Teaching Engine
+ *   - 9 Interactive Terminal Lessons
+ */
+export class PipTutorEngine {
+  readonly bkt = new PipKnowledgeTracer()
+  readonly teaching = new AdaptiveTeachingEngine()
+  private completedLessons = new Set<string>()
+  private activeLessonId: string | null = null
+  private tutorEnabled = true
+  private recentOutcomes: boolean[] = []
+
+  isTutorEnabled(): boolean {
+    return this.tutorEnabled
+  }
+
+  setTutorEnabled(enabled: boolean): void {
+    this.tutorEnabled = enabled
+  }
+
+  getActiveLesson(): InteractiveLesson | null {
+    return this.activeLessonId ? findLesson(this.activeLessonId) : null
+  }
+
+  getCompletedLessonIds(): string[] {
+    return Array.from(this.completedLessons)
+  }
+
+  private recentErrorRate(): number {
+    if (this.recentOutcomes.length === 0) return 0
+    const errs = this.recentOutcomes.filter(ok => !ok).length
+    return errs / this.recentOutcomes.length
+  }
+
+  private independentRatio(): number {
+    const snap = this.bkt.getSnapshot()
+    let succ = 0
+    let indep = 0
+    for (const k of ALL_SKILL_GROUPS) {
+      succ += snap.skills[k].successCount
+      indep += snap.skills[k].independentSuccessCount
+    }
+    return succ > 0 ? indep / succ : 0.5
+  }
+
+  /**
+   * Answers natural-language Vietnamese/English questions via real browser ML inference.
+   */
+  ask(query: string, lang: Lang, interactionRate = 0.2, idleRatio = 0.1): TutorResponse {
+    const pred = classifyTutorIntent(query)
+    const mentioned = extractMentionedCommand(query)
+    const group = groups.find(g => mentioned === 'pip ' + g.name)
+    if (group) {
+      return {
+        lines: buildPipHelpLines(lang, group.name),
+        suggestedCommand: null,
+        tutorState: 'explaining',
+        animation: TUTOR_STATE_TO_ANIMATION.explaining,
+        intentPrediction: pred,
+      }
+    }
+    const correction = analyzeAndCorrectCommand(query)
+
+    const targetCmd =
+      pred.intent === 'typo_correction' && correction.suggestedCommand
+        ? correction.suggestedCommand
+        : pred.intent === 'unknown_unsupported'
+          ? null
+          : mentioned ?? correction.suggestedCommand ?? defaultCommandForIntent(pred.intent)
+
+    const skill = targetCmd ? classifySkillFromCommand(targetCmd) : 'basics'
+    const decision = this.teaching.selectAction({
+      skillMastery: this.bkt.getSkillMastery(skill),
+      overallMastery: this.bkt.getOverallMastery(),
+      recentErrorRate: this.recentErrorRate(),
+      interactionRate,
+      idleRatio,
+      isTutorialActive: this.activeLessonId ? 1 : 0,
+      explicitHelpAsked: 1,
+      independentRatio: this.independentRatio(),
+    })
+
+    if (pred.intent === 'unknown_unsupported') {
+      return {
+        lines: [
+          {
+            text:
+              lang === 'vi'
+                ? `[PIP Tutor] Yêu cầu ngoài phạm vi Softlab Terminal (intent: ${pred.intent}, độ tin cậy: ${Math.round(pred.confidence * 100)}%).`
+                : `[PIP Tutor] Request is outside Softlab Terminal scope (intent: ${pred.intent}, confidence: ${Math.round(pred.confidence * 100)}%).`,
+            tone: 'amber',
+          },
+          {
+            text:
+              lang === 'vi'
+                ? "  Softlab chỉ hỗ trợ các lệnh nội bộ trong 'help' và trợ lý 'pip help'. Tôi không tự ý chạy lệnh bên ngoài."
+                : "  Softlab supports only built-in commands in 'help' and 'pip help'. External OS commands are not supported.",
+            tone: 'muted',
+          },
+        ],
+        suggestedCommand: null,
+        tutorState: 'correcting',
+        animation: TUTOR_STATE_TO_ANIMATION.correcting,
+        intentPrediction: pred,
+        teachingAction: decision.action,
+      }
+    }
+
+    const kb = targetCmd ? getCommandKnowledge(targetCmd.split(' ')[0]) : null
+    const lines: TutorResponse['lines'] = [
+      {
+        text:
+          lang === 'vi'
+            ? `[PIP Tutor] Chủ đề: ${pred.intent} · phong cách: ${decision.action}`
+            : `[PIP Tutor] Topic: ${pred.intent} · style: ${decision.action}`,
+        tone: 'sand',
+      },
+    ]
+
+    if (pred.intent === 'typo_correction' && correction.suggestedCommand) {
+      lines.push({ text: `  ${correction.reason[lang]}`, tone: 'amber' })
+      lines.push({
+        text:
+          lang === 'vi'
+            ? `  đề xuất      ${correction.suggestedCommand}  (không tự chạy — gõ lại hoặc bấm 'Run' ở thẻ PIP để xác nhận)`
+            : `  suggested    ${correction.suggestedCommand}  (never auto-run — type it or click 'Run' on PIP card to confirm)`,
+        tone: 'sage',
+      })
+      return {
+        lines,
+        suggestedCommand: correction.suggestedCommand,
+        tutorState: 'correcting',
+        animation: TUTOR_STATE_TO_ANIMATION.correcting,
+        intentPrediction: pred,
+        teachingAction: decision.action,
+      }
+    }
+
+    if (kb) {
+      lines.push({ text: `  ${lang === 'vi' ? 'mục đích' : 'purpose'}      ${kb.purpose[lang]}` })
+      if (decision.action === 'syntax_explain' || decision.action === 'step_by_step' || pred.intent === 'command_syntax') {
+        lines.push({ text: `  ${lang === 'vi' ? 'cú pháp' : 'syntax'}       ${kb.syntax}`, tone: 'sage' })
+      }
+      if (decision.action === 'show_example' || decision.action === 'step_by_step' || kb.examples.length > 0) {
+        lines.push({ text: `  ${lang === 'vi' ? 'ví dụ' : 'example'}      ${kb.examples.join('  |  ')}`, tone: 'muted' })
+      }
+      if (decision.action === 'step_by_step') {
+        lines.push({ text: `  ${lang === 'vi' ? 'điều kiện' : 'precondition'} ${kb.preconditions[lang]}`, tone: 'muted' })
+      }
+    }
+
+    if (targetCmd) {
+      lines.push({
+        text:
+          lang === 'vi'
+            ? `  gợi ý lệnh   ${targetCmd}  (nhập trực tiếp hoặc xác nhận trên thẻ PIP)`
+            : `  suggested    ${targetCmd}  (type directly or confirm on PIP card)`,
+        tone: 'sage',
+      })
+    }
+
+    const tutorState: PipTutorAnimationState =
+      pred.intent === 'command_explanation' || pred.intent === 'command_syntax'
+        ? 'explaining'
+        : pred.intent === 'beginner_tutorial'
+          ? 'demonstrating'
+          : 'understanding'
+
+    return {
+      lines,
+      suggestedCommand: targetCmd,
+      tutorState,
+      animation: TUTOR_STATE_TO_ANIMATION[tutorState],
+      intentPrediction: pred,
+      teachingAction: decision.action,
+    }
+  }
+
+  explain(cmdQuery: string, lang: Lang): TutorResponse {
+    const query = cmdQuery.trim().toLowerCase().replace(/\s+/g, ' ')
+    const clean = getCommandKnowledge(query)?.command ?? query.split(' ')[0]
+    if (!clean) {
+      return {
+        lines: [
+          {
+            text:
+              lang === 'vi'
+                ? "cú pháp: 'pip explain <lệnh>' (ví dụ: pip explain joinroom, pip explain neofetch)"
+                : "usage: 'pip explain <command>' (e.g. pip explain joinroom, pip explain neofetch)",
+            tone: 'muted',
+          },
+        ],
+        suggestedCommand: 'pip explain joinroom',
+        tutorState: 'waiting',
+        animation: TUTOR_STATE_TO_ANIMATION.waiting,
+      }
+    }
+
+    const kb = getCommandKnowledge(clean)
+    if (!kb) {
+      const corr = analyzeAndCorrectCommand(clean)
+      return {
+        lines: [
+          { text: corr.reason[lang], tone: 'amber' },
+          ...(corr.suggestedCommand
+            ? [
+                {
+                  text:
+                    lang === 'vi'
+                      ? `  thử: pip explain ${corr.suggestedCommand.split(' ')[0]}`
+                      : `  try: pip explain ${corr.suggestedCommand.split(' ')[0]}`,
+                  tone: 'muted' as const,
+                },
+              ]
+            : []),
+        ],
+        suggestedCommand: corr.suggestedCommand,
+        tutorState: 'correcting',
+        animation: TUTOR_STATE_TO_ANIMATION.correcting,
+      }
+    }
+
+    const lines: TutorResponse['lines'] = [
+      { text: `${kb.command} — ${kb.purpose[lang]}`, tone: 'sand' },
+      { text: `  ${lang === 'vi' ? 'cú pháp' : 'syntax'}       ${kb.syntax}`, tone: 'sage' },
+      { text: `  ${lang === 'vi' ? 'ví dụ' : 'examples'}     ${kb.examples.join('  |  ')}` },
+      { text: `  ${lang === 'vi' ? 'nhóm kỹ năng' : 'skill group'}  ${kb.skillGroup} (${kb.difficulty})` },
+      { text: `  ${lang === 'vi' ? 'điều kiện' : 'precondition'} ${kb.preconditions[lang]}`, tone: 'muted' },
+    ]
+    if (kb.aliases.length > 0) {
+      lines.push({ text: `  aliases      ${kb.aliases.join(', ')}`, tone: 'muted' })
+    }
+    for (const err of kb.commonErrors) {
+      lines.push({
+        text: `  ${lang === 'vi' ? 'lỗi hay gặp' : 'common error'} ${err.pattern} -> ${err.fix[lang]}`,
+        tone: 'amber',
+      })
+    }
+
+    return {
+      lines,
+      suggestedCommand: kb.examples[0] ?? kb.command,
+      tutorState: 'explaining',
+      animation: TUTOR_STATE_TO_ANIMATION.explaining,
+    }
+  }
+
+  suggestNext(lang: Lang, markovCmd: string | null): TutorResponse {
+    // Recommend the next uncompleted lesson or lowest-mastery skill command
+    const snap = this.bkt.getSnapshot()
+    let weakest: SkillGroupId = 'basics'
+    let minP = Infinity
+    for (const skill of ALL_SKILL_GROUPS) {
+      if (snap.skills[skill].pMastery < minP) {
+        minP = snap.skills[skill].pMastery
+        weakest = skill
+      }
+    }
+
+    const nextLesson = INTERACTIVE_LESSONS.find(l => !this.completedLessons.has(l.id))
+    const skillCmdMap: Record<SkillGroupId, string> = {
+      basics: 'help',
+      navigation: 'rooms',
+      rooms: 'enterroom',
+      system: 'neofetch',
+      pip_ml: 'pip status',
+      error_recovery: 'pip explain joinroom',
+    }
+    const suggested = nextLesson ? nextLesson.example : markovCmd ?? skillCmdMap[weakest]
+    const decision = this.teaching.selectAction({
+      skillMastery: minP,
+      overallMastery: snap.overallMastery,
+      recentErrorRate: this.recentErrorRate(),
+      interactionRate: 0.25,
+      idleRatio: 0.2,
+      isTutorialActive: this.activeLessonId ? 1 : 0,
+      explicitHelpAsked: 1,
+      independentRatio: this.independentRatio(),
+    })
+
+    return {
+      lines: [
+        {
+          text: lang === 'vi' ? '[PIP Tutor] Gợi ý bước tiếp theo:' : '[PIP Tutor] Recommended next step:',
+          tone: 'sand',
+        },
+        {
+          text: `  ${lang === 'vi' ? 'đề xuất' : 'command'}      ${suggested}  (style: ${decision.action})`,
+          tone: 'sage',
+        },
+        {
+          text:
+            lang === 'vi'
+              ? `  kỹ năng yếu  ${SKILL_LABELS[weakest].vi} (P(mastery)=${Math.round(minP * 100)}%)`
+              : `  focus skill  ${SKILL_LABELS[weakest].en} (P(mastery)=${Math.round(minP * 100)}%)`,
+          tone: 'muted',
+        },
+      ],
+      suggestedCommand: suggested,
+      tutorState: 'demonstrating',
+      animation: TUTOR_STATE_TO_ANIMATION.demonstrating,
+      teachingAction: decision.action,
+    }
+  }
+
+  openLesson(ref: string | undefined, lang: Lang): TutorResponse {
+    if (!ref) {
+      const lines: TutorResponse['lines'] = [
+        {
+          text:
+            lang === 'vi'
+              ? `Danh sách 9 bài học Terminal tương tác (${this.completedLessons.size}/9 hoàn thành):`
+              : `Interactive Terminal Lessons (${this.completedLessons.size}/9 completed):`,
+          tone: 'sand',
+        },
+        ...INTERACTIVE_LESSONS.map(l => {
+          const done = this.completedLessons.has(l.id)
+          const active = this.activeLessonId === l.id
+          const mark = done ? '[✓]' : active ? '[>]' : '[ ]'
+          return {
+            text: `  ${mark} ${l.number}. ${l.title[lang]} (${l.id}) — ${l.example}`,
+            tone: done ? ('sage' as const) : active ? ('amber' as const) : ('default' as const),
+          }
+        }),
+        {
+          text:
+            lang === 'vi'
+              ? "  nhập 'pip lesson <1-9>' để bắt đầu thực hành trực tiếp trên Terminal."
+              : "  type 'pip lesson <1-9>' to start practicing directly in the Terminal.",
+          tone: 'muted',
+        },
+      ]
+      return {
+        lines,
+        suggestedCommand: `pip lesson ${Math.min(9, this.completedLessons.size + 1)}`,
+        tutorState: 'demonstrating',
+        animation: TUTOR_STATE_TO_ANIMATION.demonstrating,
+      }
+    }
+
+    const lesson = findLesson(ref)
+    if (!lesson) {
+      return {
+        lines: [
+          {
+            text:
+              lang === 'vi'
+                ? `không tìm thấy bài học '${ref}'. chọn từ 1 đến 9 hoặc chạy 'pip lesson'.`
+                : `lesson '${ref}' not found. pick 1-9 or run 'pip lesson'.`,
+            tone: 'error',
+          },
+        ],
+        suggestedCommand: 'pip lesson',
+        tutorState: 'correcting',
+        animation: TUTOR_STATE_TO_ANIMATION.correcting,
+      }
+    }
+
+    this.activeLessonId = lesson.id
+    return {
+      lines: [
+        { text: `=== Lesson ${lesson.number}/9: ${lesson.title[lang]} ===`, tone: 'sand' },
+        { text: `  ${lang === 'vi' ? 'mục tiêu' : 'objective'}    ${lesson.objective[lang]}` },
+        { text: `  ${lang === 'vi' ? 'giải thích' : 'concept'}      ${lesson.explanation[lang]}` },
+        { text: `  ${lang === 'vi' ? 'ví dụ' : 'example'}      ${lesson.example}`, tone: 'muted' },
+        { text: `  ${lang === 'vi' ? 'nhiệm vụ' : 'task'}         ${lesson.task[lang]}`, tone: 'sage' },
+      ],
+      suggestedCommand: lesson.example,
+      tutorState: 'explaining',
+      animation: TUTOR_STATE_TO_ANIMATION.explaining,
+    }
+  }
+
+  startPractice(lang: Lang): TutorResponse {
+    const next = INTERACTIVE_LESSONS.find(l => !this.completedLessons.has(l.id)) ?? INTERACTIVE_LESSONS[0]
+    return this.openLesson(String(next.number), lang)
+  }
+
+  formatProgress(lang: Lang): TutorResponse {
+    const snap = this.bkt.getSnapshot()
+    const teachStats = this.teaching.getStats()
+    return {
+      lines: [
+        {
+          text:
+            lang === 'vi'
+              ? `Tiến độ học Terminal (ước lượng BKT · không phải chứng chỉ):`
+              : `Terminal Learning Progress (BKT estimate · not formal certification):`,
+          tone: 'sand',
+        },
+        {
+          text: `  ${lang === 'vi' ? 'trình độ ước lượng' : 'estimated level'}  ${snap.estimatedLevel} (mean P(L)=${Math.round(snap.overallMastery * 100)}%)`,
+          tone: 'sage',
+        },
+        {
+          text: `  ${lang === 'vi' ? 'bài học hoàn thành' : 'lessons completed'} ${this.completedLessons.size}/${INTERACTIVE_LESSONS.length}${this.activeLessonId ? ` · active: ${this.activeLessonId}` : ''}`,
+        },
+        {
+          text: `  ${lang === 'vi' ? 'mẫu dạy thích ứng' : 'adaptive tutor'}   ${teachStats.sampleCount} updates · last style: ${teachStats.lastAction}`,
+          tone: 'muted',
+        },
+      ],
+      suggestedCommand: this.completedLessons.size < INTERACTIVE_LESSONS.length ? 'pip practice' : null,
+      tutorState: 'encouraging',
+      animation: TUTOR_STATE_TO_ANIMATION.encouraging,
+    }
+  }
+
+  formatSkills(lang: Lang): TutorResponse {
+    const snap = this.bkt.getSnapshot()
+    return {
+      lines: [
+        {
+          text:
+            lang === 'vi'
+              ? 'Mức độ thành thạo ước lượng theo nhóm kỹ năng (Bayesian Knowledge Tracing):'
+              : 'Estimated Skill Mastery by Group (Bayesian Knowledge Tracing):',
+          tone: 'sand',
+        },
+        ...ALL_SKILL_GROUPS.map(skill => {
+          const s = snap.skills[skill]
+          const pct = Math.round(s.pMastery * 100)
+          const mastered = this.bkt.isSkillMastered(skill)
+          const bar = '█'.repeat(Math.round(pct / 10)).padEnd(10, '░')
+          return {
+            text: `  ${skill.padEnd(15, ' ')} [${bar}] ${String(pct).padStart(3, ' ')}%  ok=${s.successCount} indep=${s.independentSuccessCount} err=${s.errorCount}${mastered ? ' ★' : ''}`,
+            tone: mastered ? ('sage' as const) : ('default' as const),
+          }
+        }),
+        {
+          text:
+            lang === 'vi'
+              ? '  lưu ý: cần nhiều lần thực thi độc lập để đạt thành thạo (★); khi thành thạo PIP sẽ tự giảm gợi ý.'
+              : '  note: repeated independent execution is required for mastery (★); PIP fades hints on mastered skills.',
+          tone: 'muted',
+        },
+      ],
+      suggestedCommand: null,
+      tutorState: 'understanding',
+      animation: TUTOR_STATE_TO_ANIMATION.understanding,
+    }
+  }
+
+  /**
+   * Called whenever a user executes a command in the Terminal.
+   * Updates BKT skill tracing, checks active interactive lesson completion,
+   * and diagnoses command errors (suggesting fixes without auto-executing).
+   */
+  observeTerminalExecution(
+    rawInput: string,
+    wasError: boolean,
+    lang: Lang,
+  ): {
+    lessonCompleted: InteractiveLesson | null
+    correction: CommandCorrectionResult | null
+    feedbackLines: TutorResponse['lines']
+    animation: PipAnimationId | null
+  } {
+    const trimmed = rawInput.trim()
+    if (!trimmed) {
+      return { lessonCompleted: null, correction: null, feedbackLines: [], animation: null }
+    }
+
+    const skill = classifySkillFromCommand(trimmed)
+    this.recentOutcomes.push(!wasError)
+    if (this.recentOutcomes.length > 20) this.recentOutcomes.shift()
+
+    // Update BKT mastery
+    this.bkt.observe(skill, !wasError, false, Date.now())
+
+    // Check active interactive lesson completion
+    const active = this.getActiveLesson()
+    const tokens = trimmed.toLowerCase().split(/\s+/)
+    const route = tokens[0] === 'pip' && resolvePipPath(tokens.slice(1))
+    const lessonInput = route ? ['pip', route.command.action, ...tokens.slice(1 + route.length)].join(' ') : trimmed
+    if (!wasError && active && active.verify(lessonInput)) {
+      this.completedLessons.add(active.id)
+      this.activeLessonId = null
+      this.bkt.observe(active.skillGroup, true, false, Date.now())
+      this.teaching.recordOutcome(0.9)
+      return {
+        lessonCompleted: active,
+        correction: null,
+        feedbackLines: [
+          { text: `[ OK ] ${active.feedbackOnPass[lang]}`, tone: 'sage' },
+          {
+            text:
+              lang === 'vi'
+                ? `  tiến độ: ${this.completedLessons.size}/${INTERACTIVE_LESSONS.length} bài học · chạy 'pip practice' để tiếp tục.`
+                : `  progress: ${this.completedLessons.size}/${INTERACTIVE_LESSONS.length} lessons · run 'pip practice' for the next one.`,
+            tone: 'muted',
+          },
+        ],
+        animation: TUTOR_STATE_TO_ANIMATION.celebrating,
+      }
+    }
+
+    // If command failed, analyze error and provide non-auto-executing recovery hint
+    if (wasError && this.tutorEnabled) {
+      const correction = analyzeAndCorrectCommand(trimmed)
+      if (correction.kind !== 'valid') {
+        const feedbackLines: TutorResponse['lines'] = [
+          { text: `[PIP Tutor · ${correction.kind}] ${correction.reason[lang]}`, tone: 'amber' },
+        ]
+        if (correction.suggestedCommand) {
+          feedbackLines.push({
+            text:
+              lang === 'vi'
+                ? `  đề xuất sửa  ${correction.suggestedCommand}  (chỉ đề xuất, cần bạn xác nhận)`
+                : `  suggested    ${correction.suggestedCommand}  (suggestion only — confirm to run)`,
+            tone: 'muted',
+          })
+        }
+        return {
+          lessonCompleted: null,
+          correction,
+          feedbackLines,
+          animation: TUTOR_STATE_TO_ANIMATION.correcting,
+        }
+      }
+    }
+
+    return { lessonCompleted: null, correction: null, feedbackLines: [], animation: null }
+  }
+
+  getModelMetadata() {
+    return getIntentModelMetadata()
+  }
+
+  getBktSnapshot(): BktSnapshot {
+    return this.bkt.getSnapshot()
+  }
+
+  reset(): void {
+    this.bkt.reset()
+    this.teaching.reset()
+    this.completedLessons.clear()
+    this.activeLessonId = null
+    this.recentOutcomes = []
+  }
+
+  exportState(): SerializedTutorState {
+    return {
+      bkt: this.bkt.exportState(),
+      teaching: this.teaching.exportState(),
+      completedLessonIds: Array.from(this.completedLessons),
+      activeLessonId: this.activeLessonId,
+      tutorEnabled: this.tutorEnabled,
+      recentOutcomes: [...this.recentOutcomes],
+    }
+  }
+
+  importState(raw: unknown): boolean {
+    if (!raw || typeof raw !== 'object') return false
+    const data = raw as Partial<SerializedTutorState>
+    if (data.bkt) this.bkt.importState(data.bkt)
+    if (data.teaching) this.teaching.importState(data.teaching)
+    if (Array.isArray(data.completedLessonIds)) {
+      this.completedLessons = new Set(data.completedLessonIds)
+    }
+    this.activeLessonId = typeof data.activeLessonId === 'string' ? data.activeLessonId : null
+    if (typeof data.tutorEnabled === 'boolean') this.tutorEnabled = data.tutorEnabled
+    if (Array.isArray(data.recentOutcomes)) this.recentOutcomes = data.recentOutcomes.slice(-20)
+    return true
+  }
+}
