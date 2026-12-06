@@ -1,0 +1,56 @@
+terminal_help	terminal là gì
+terminal_help	cái cửa sổ gõ lệnh dùng để làm gì
+terminal_help	softlab có những lệnh nào
+terminal_help	cho tui xem help
+terminal_help	cách dùng command line trong softlab
+terminal_help	how do i use the terminal
+terminal_help	list terminal commands
+terminal_help	what is this command prompt for
+enter_room	vào room 01 sao
+enter_room	mở phòng lab giùm
+enter_room	vô phòng 3d kiểu gì
+enter_room	cách vào phòng workspace
+enter_room	đưa tui vào phòng số một
+enter_room	enter room one
+enter_room	how do i join the workspace
+enter_room	open the three dimensional room
+open_studio	mở vision studio từ phòng
+open_studio	mở màn hình chính trên bàn
+open_studio	bấm đâu để vào studio
+open_studio	muốn mở rộng màn hình máy tính
+open_studio	vào giao diện vision kiểu gì
+open_studio	open the vision studio
+open_studio	how do i expand the monitor
+open_studio	where is the studio inside the room
+start_camera	bật camera kiểu gì
+start_camera	cách mở webcam trên web
+start_camera	khởi động camera ở đâu
+start_camera	muốn thử cam trong studio
+start_camera	cho phép web dùng camera như nào
+start_camera	how do i turn on the camera
+start_camera	where is the webcam button
+start_camera	start the camera in studio
+camera_problem	camera bị tắt quyền
+camera_problem	webcam không hoạt động
+camera_problem	cam báo lỗi khi bật
+camera_problem	sao không thấy hình từ camera
+camera_problem	trình duyệt từ chối quyền cam
+camera_problem	camera access denied
+camera_problem	why is my webcam not working
+camera_problem	camera stream is blank
+tracking_help	tab tracking là gì
+tracking_help	xem số bàn tay ở đâu
+tracking_help	đọc điểm mốc bàn tay như nào
+tracking_help	fps nhận diện nghĩa là gì
+tracking_help	cách xem số ngón tay trong studio
+tracking_help	what are hand landmarks
+tracking_help	read the tracking tab
+tracking_help	where can i see how many hands were detected
+room_offline	room 01 bị khoá
+room_offline	sao phòng một offline
+room_offline	nút vào phòng bị mờ
+room_offline	sao không vào được room
+room_offline	không tải được cấu hình phòng
+room_offline	why is the workspace offline
+room_offline	room one is unavailable
+room_offline	join room is disabled
