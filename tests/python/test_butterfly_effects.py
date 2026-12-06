@@ -3,6 +3,7 @@ import unittest
 
 import numpy as np
 
+import _paths  # noqa: F401
 from butterfly_effects import (
     BUTTERFLY_PALETTES,
     EMISSION_COOLDOWN,

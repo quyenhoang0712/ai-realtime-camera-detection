@@ -22,6 +22,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+import _paths  # noqa: F401
 from hand_tracking import (
     HAND_CONNECTIONS,
     HandDetection,
@@ -267,7 +268,7 @@ class TestFingerCountingLogic(unittest.TestCase):
             download.assert_not_called()
 
     def test_default_model_is_replaced_only_by_a_valid_download(self) -> None:
-        model = Path(__file__).with_name("hand_landmarker.task").read_bytes()
+        model = (Path(__file__).resolve().parents[2] / "hand_landmarker.task").read_bytes()
         with tempfile.TemporaryDirectory() as directory, patch("hand_tracking.urllib.request.urlopen") as download:
             default = Path(directory) / "hand_landmarker.task"
             default.write_bytes(b"old invalid model")

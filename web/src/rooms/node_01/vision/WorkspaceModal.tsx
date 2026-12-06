@@ -45,12 +45,14 @@ export function WorkspaceModal() {
   const previewVideoRef = useRef<HTMLVideoElement>(null)
   const overlayElRef = useRef<HTMLCanvasElement | null>(null)
   const [copiedLink, setCopiedLink] = useState(false)
+  const [mjStudioOpen, setMjStudioOpen] = useState(true)
   const [controlsOpen, setControlsOpen] = useState(() =>
     typeof window === 'undefined' ? true : window.innerWidth > 660,
   )
   const { state, canSwitchCamera, start, stop, switchCamera } = webcam
   const live = state.status === 'live'
   const requesting = state.status === 'requesting'
+  const trackingStarting = requesting || (live && settings.tracking && telemetry.modelStatus === 'loading')
   const stream = live ? state.stream : null
   const effectLabel = translateEffectName(telemetry.activeEffect, t)
 
@@ -166,29 +168,6 @@ export function WorkspaceModal() {
             <Minimize2 size={15} aria-hidden="true" />
             <span>{t.camera.returnToMonitor}</span>
           </button>
-          <MjGuide choices={[
-            {
-              label: lang === 'vi' ? 'Bật camera như thế nào?' : 'How do I turn on the camera?',
-              answer: lang === 'vi'
-                ? `Trong tab Camera, bấm “${t.camera.initBtn}”, rồi cho phép trang dùng camera khi trình duyệt hỏi.`
-                : `In the Camera tab, select “${t.camera.initBtn}”, then allow camera access when your browser asks.`,
-              onSelect: () => setActiveTab('camera'),
-            },
-            {
-              label: lang === 'vi' ? 'Đọc tab Tracking' : 'Read the Tracking tab',
-              answer: lang === 'vi'
-                ? 'Khi camera và nhận diện đang chạy, Tracking hiển thị số bàn tay, số ngón tay và số điểm mốc. FPS là số khung hình được phân tích mỗi giây. Dấu — cho biết chưa có số liệu.'
-                : 'With the camera and tracking running, Tracking shows hands, fingers and landmarks. FPS counts frames analyzed per second. A dash means there is no reading yet.',
-              onSelect: () => setActiveTab('tracking'),
-            },
-            {
-              label: lang === 'vi' ? 'Camera không hoạt động' : 'Camera not working',
-              answer: state.status === 'error' ? t.camera.errors[state.errorKey] : lang === 'vi'
-                ? 'Kiểm tra quyền camera của trang và đóng ứng dụng khác đang dùng webcam. Nếu đang mở trang trong một ứng dụng, hãy mở lại bằng Safari hoặc Chrome.'
-                : 'Check camera permission for this site and close other apps using the webcam. If you opened the page inside another app, open it in Safari or Chrome.',
-              onSelect: () => setActiveTab('camera'),
-            },
-          ]} />
         </div>
       </header>
 
@@ -327,10 +306,47 @@ export function WorkspaceModal() {
         </div>
       )}
 
-      <p className="privacy">
-        <LockKeyhole size={14} aria-hidden="true" />
-        {t.camera.privacyNotice}
-      </p>
+      <footer className="studio-footer">
+        <p className="privacy">
+          <LockKeyhole size={14} aria-hidden="true" />
+          {t.camera.privacyNotice}
+        </p>
+        <MjGuide
+          context="studio"
+          open={mjStudioOpen}
+          onOpenChange={setMjStudioOpen}
+          working={trackingStarting}
+          message={
+            trackingStarting
+              ? (lang === 'vi'
+                  ? 'MJ đang khởi động camera và mô hình nhận diện tay, đợi chút nhé.'
+                  : 'MJ is starting up the camera and hand tracking, one moment.')
+              : state.status === 'error'
+                ? (lang === 'vi'
+                    ? 'Không mở được webcam — kiểm tra quyền trình duyệt rồi thử lại trong tab Camera.'
+                    : 'Webcam failed to start — check browser permissions and retry in the Camera tab.')
+                : !live
+                  ? (lang === 'vi'
+                      ? 'Vào tab Camera để bật webcam, rồi mở tab Tracking xem kết quả.'
+                      : 'Use the Camera tab to turn on your webcam, then open Tracking.')
+                  : telemetry.modelStatus === 'error'
+                    ? (lang === 'vi'
+                        ? 'Nhận diện tay gặp lỗi — hãy thử tải lại mô hình hoặc xem tab Tracking.'
+                        : 'Hand tracking ran into an error — retry the model or check Tracking.')
+                    : (lang === 'vi'
+                        ? 'Camera đang chạy — mở tab Tracking để xem bàn tay, ngón tay và FPS.'
+                        : 'Camera is live — open the Tracking tab to view hands, fingers, and FPS.')
+          }
+          actions={[
+            ...(activeTab !== 'camera' && !live
+              ? [{ label: lang === 'vi' ? 'Mở tab Camera' : 'Camera tab', variant: 'primary' as const, onSelect: () => setActiveTab('camera') }]
+              : []),
+            ...(activeTab !== 'tracking'
+              ? [{ label: lang === 'vi' ? 'Xem tab Tracking' : 'Tracking tab', variant: live ? 'primary' as const : 'secondary' as const, onSelect: () => setActiveTab('tracking') }]
+              : []),
+          ]}
+        />
+      </footer>
     </dialog>
   )
 }

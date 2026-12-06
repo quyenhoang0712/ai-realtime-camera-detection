@@ -3,6 +3,7 @@ import unittest
 
 import numpy as np
 
+import _paths  # noqa: F401
 from hand_tracking import HandDetection, Point3D, calculate_angle_deg
 from portal_effects import (
     FADE_OUT_DURATION,

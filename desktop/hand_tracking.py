@@ -373,7 +373,9 @@ class HandTracker:
         self._hands_per_label = {"Left": 0, "Right": 0}
 
         if model_path is None:
-            resolved_path = ensure_hand_landmarker_model(Path(__file__).resolve().with_name("hand_landmarker.task"))
+            resolved_path = ensure_hand_landmarker_model(
+                Path(__file__).resolve().parents[1] / "hand_landmarker.task"
+            )
         else:
             path = Path(model_path).expanduser()
             if not path.is_file():

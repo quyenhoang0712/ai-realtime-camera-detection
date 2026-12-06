@@ -6,6 +6,7 @@ from itertools import combinations
 
 import numpy as np
 
+import _paths  # noqa: F401
 from hand_tracking import HandDetection, Point3D
 from heart_effects import (
     HEART_COLORS,

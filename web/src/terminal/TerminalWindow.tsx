@@ -14,7 +14,7 @@ import {
 import { CornerDownLeft, ArrowLeft, ArrowRight, Volume2, VolumeX } from 'lucide-react'
 import { getSessionIdentity, SYSTEM_CONFIG } from '../config/system'
 import { useI18n } from '../i18n'
-import { MjGuide } from '../rooms/node_01/vision/MjGuide'
+import { hasMjGreetedThisSession, markMjGreetedThisSession, MjGuide } from '../rooms/node_01/vision/MjGuide'
 import { applyRoomOverrides, isRoomAvailable, resolveRoomTarget, type RoomId } from '../rooms/registry'
 import {
   autocompleteCommand,
@@ -97,6 +97,10 @@ export function TerminalWindow({
   const [lines, setLines] = useState<TerminalLine[]>([])
   const [input, setInput] = useState('')
   const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const [mjOpen, setMjOpen] = useState(false)
+  const [mjEnterAnimated, setMjEnterAnimated] = useState(false)
+  const [mjOfflineNotice, setMjOfflineNotice] = useState(false)
+  const mjInitializedRef = useRef(false)
 
   const { history, pushCommand, stepUp, stepDown, resetCursor } = useCommandHistory()
 
@@ -222,6 +226,21 @@ export function TerminalWindow({
       inputRef.current?.focus({ preventScroll: true })
     }
   }, [admin, booted, isLocked, selectingRoom])
+
+  useEffect(() => {
+    if (online) setMjOfflineNotice(false)
+  }, [online])
+
+  useEffect(() => {
+    if (admin || rootSession || !booted || isLocked) return
+    if (mjInitializedRef.current) return
+    mjInitializedRef.current = true
+    if (!hasMjGreetedThisSession()) {
+      markMjGreetedThisSession()
+      setMjEnterAnimated(!prefersReduced)
+      setMjOpen(true)
+    }
+  }, [admin, rootSession, booted, isLocked, prefersReduced])
 
   const execute = useCallback(
     (rawValue: string) => {
@@ -669,10 +688,51 @@ export function TerminalWindow({
         </section>
       </div>
       {!admin && booted && !isLocked && (
-        <MjGuide choices={[
-          { label: lang === 'vi' ? 'Vào Room 01' : 'Enter Room 01', disabled: !online, onSelect: () => execute('joinroom 01') },
-          { label: lang === 'vi' ? 'Xem lệnh' : 'View commands', onSelect: () => execute('help') },
-        ]} />
+        <MjGuide
+          context="terminal"
+          open={mjOpen}
+          onOpenChange={next => {
+            setMjOpen(next)
+            setMjEnterAnimated(false)
+            if (!next) setMjOfflineNotice(false)
+          }}
+          enterAnimated={mjEnterAnimated}
+          compact={keyboardOpen}
+          message={
+            mjOfflineNotice
+              ? (lang === 'vi'
+                  ? 'Room 01 đang tạm tắt hoặc bảo trì, chưa vào được lúc này.'
+                  : 'Room 01 is currently offline and cannot be entered.')
+              : (lang === 'vi'
+                  ? 'Vào lab không? Em dẫn anh đi.'
+                  : 'Heading into the lab? Let me show you in.')
+          }
+          actions={[
+            {
+              label: lang === 'vi' ? 'Đi cùng MJ' : 'Go with MJ',
+              variant: 'primary',
+              onSelect: () => {
+                if (!online) {
+                  setMjOfflineNotice(true)
+                  return
+                }
+                setMjOpen(false)
+                setMjEnterAnimated(false)
+                setMjOfflineNotice(false)
+                execute('joinroom 01')
+              },
+            },
+            {
+              label: lang === 'vi' ? 'Tự khám phá' : 'Explore on my own',
+              variant: 'secondary',
+              onSelect: () => {
+                setMjOpen(false)
+                setMjEnterAnimated(false)
+                setMjOfflineNotice(false)
+              },
+            },
+          ]}
+        />
       )}
     </main>
   )

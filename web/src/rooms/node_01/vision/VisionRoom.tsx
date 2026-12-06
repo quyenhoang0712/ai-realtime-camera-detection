@@ -109,8 +109,12 @@ function VisionRoomShell({
     return () => window.removeEventListener('keydown', escape)
   }, [vision.expanded, vision.activeWorkspace, view, unfocusMonitor])
 
+  const [mjRoomOpen, setMjRoomOpen] = useState(true)
   const { controls } = usePublicControls()
-  const openStudio = () => vision.setExpanded(true)
+  const openStudio = () => {
+    setMjRoomOpen(false)
+    vision.setExpanded(true)
+  }
   const handleExit = () => {
     vision.webcam.stop()
     vision.setExpanded(false)
@@ -335,15 +339,27 @@ function VisionRoomShell({
           />
         </div>
         {revealStage === 'active' && (ready || failed) && !vision.expanded && !vision.activeWorkspace && (
-          <MjGuide choices={[
-            { label: lang === 'vi' ? 'Mở Vision Studio' : 'Open Vision Studio', disabled: controls.vision_workspace === false, onSelect: openStudio },
-            {
-              label: lang === 'vi' ? 'Điều khiển góc nhìn' : 'Room view controls',
-              answer: failed ? t.room.webglUnavailable : lang === 'vi'
-                ? 'Ở góc nhìn toàn phòng, kéo để xoay. Cuộn chuột hoặc chụm hai ngón để thu phóng. Dùng nút mũi tên vòng cạnh nút + để trở về góc nhìn ban đầu.'
-                : 'In the room view, drag to rotate. Scroll or pinch to zoom. Use the circular arrow beside + to reset the view.',
-            },
-          ]} />
+          <MjGuide
+            context="room"
+            open={mjRoomOpen}
+            onOpenChange={setMjRoomOpen}
+            pointingToMonitor={controls.vision_workspace !== false}
+            message={
+              controls.vision_workspace === false
+                ? (lang === 'vi' ? 'Vision Studio hiện đang tạm tắt.' : 'Vision Studio is currently disabled.')
+                : (lang === 'vi'
+                    ? 'Nhìn màn hình trên bàn kìa — bấm để mở Studio nhé.'
+                    : 'Look at the monitor on the desk — open Studio to begin.')
+            }
+            actions={[
+              {
+                label: lang === 'vi' ? 'Mở Studio' : 'Open Studio',
+                variant: 'primary',
+                disabled: controls.vision_workspace === false,
+                onSelect: openStudio,
+              },
+            ]}
+          />
         )}
       </section>
 

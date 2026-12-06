@@ -231,7 +231,7 @@ def open_webcam(camera_index: int, width: int, height: int) -> cv2.VideoCapture:
             "  1. Vào System Settings (Cài đặt hệ thống) -> Privacy & Security -> Camera.\n"
             "  2. Bật quyền truy cập Camera cho Terminal / iTerm / VS Code / IDE đang chạy lệnh.\n"
             "  3. Kiểm tra xem có ứng dụng nào khác đang chiếm quyền độc quyền camera không.\n"
-            "  4. Thử đổi chỉ số camera bằng tham số: python main.py --camera 1"
+            "  4. Thử đổi chỉ số camera bằng tham số: python desktop/main.py --camera 1"
         )
 
     try:

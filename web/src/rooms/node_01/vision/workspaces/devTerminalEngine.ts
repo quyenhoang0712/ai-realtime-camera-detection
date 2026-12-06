@@ -100,8 +100,8 @@ export function executeDevCommand(
     case 'python':
       out = [
         { kind: 'accent', text: vi ? 'Môi trường Python Desktop (chạy cục bộ, không mô phỏng giả):' : 'Python desktop environment (local repo entrypoint, not browser-emulated):' },
-        { kind: 'out', text: '  ./.venv/bin/python main.py' },
-        { kind: 'muted', text: vi ? 'Modules: hand_tracking.py, heart_effects.py, energy_box_effects.py, portal_effects.py' : 'Modules: hand_tracking.py, heart_effects.py, energy_box_effects.py, portal_effects.py' },
+        { kind: 'out', text: '  ./.venv/bin/python desktop/main.py' },
+        { kind: 'muted', text: 'Modules: desktop/hand_tracking.py, desktop/heart_effects.py, desktop/energy_box_effects.py, desktop/portal_effects.py, desktop/butterfly_effects.py' },
       ]
       break
     case 'vision':

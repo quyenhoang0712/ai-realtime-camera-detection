@@ -55,23 +55,45 @@
 
 ```text
 ai-realtime-camera-detection/
-├── main.py                    # Ứng dụng chính (Webcam stream + YOLO + Hand Tracking + AR Effects + HUD)
-├── hand_tracking.py           # Module MediaPipe Hand Landmarker, tính góc khớp & đếm ngón tay
-├── heart_effects.py           # Nhận diện cử chỉ trái tim và vẽ hiệu ứng AR
-├── energy_box_effects.py      # Hiệu ứng khối lập phương 3D hai tay (Two-Hand Rotating 3D Energy Cube)
-├── portal_effects.py          # Hiệu ứng màng năng lượng chữ L (Dynamic Stretching Right-Triangle)
-├── butterfly_effects.py       # Hiệu ứng đàn bướm phát sáng (Butterfly Magic AR Effect)
-├── hand_landmarker.task       # Trọng số model MediaPipe Hand Landmarker (float16)
-├── test_hand_tracking.py      # Unit tests & integration tests cho logic đếm ngón tay
-├── test_heart_effects.py      # Kiểm thử nhận diện và hiệu ứng trái tim AR
-├── test_energy_box_effects.py # Kiểm thử khối lập phương 3D, phép chiếu phối cảnh & Orb Burst
-├── test_portal_effects.py     # Kiểm thử nhận diện chữ L & màng tam giác vuông 6 trạng thái
-├── test_butterfly_effects.py  # Kiểm thử nhận diện bàn tay mở, sprite cánh bướm 3D & đàn bướm
-├── test_main.py               # Kiểm thử tham số, HUD và giải phóng webcam
-├── repair_mediapipe_metadata.py  # Sửa nhãn nền tảng trong wheel MediaPipe 0.10.31
-├── requirements.txt           # Danh sách thư viện Python
-└── README.md                  # Tài liệu hướng dẫn
+├── desktop/                          # Ứng dụng Computer Vision Desktop (Python)
+│   ├── main.py                       # Entrypoint (Webcam stream + YOLO + Hand Tracking + AR Effects + HUD)
+│   ├── hand_tracking.py              # Module MediaPipe Hand Landmarker, tính góc khớp & đếm ngón tay
+│   ├── heart_effects.py              # Nhận diện cử chỉ trái tim và vẽ hiệu ứng AR
+│   ├── energy_box_effects.py         # Hiệu ứng khối lập phương 3D hai tay (Two-Hand Rotating 3D Energy Cube)
+│   ├── portal_effects.py             # Hiệu ứng màng năng lượng chữ L (Dynamic Stretching Right-Triangle)
+│   ├── butterfly_effects.py          # Hiệu ứng đàn bướm phát sáng (Butterfly Magic AR Effect)
+│   ├── repair_mediapipe_metadata.py  # Sửa nhãn nền tảng trong wheel MediaPipe 0.10.31
+│   └── requirements.txt              # Danh sách thư viện Python
+├── hand_landmarker.task              # Trọng số model MediaPipe Hand Landmarker (float16, dùng chung cho desktop & web)
+├── tests/python/                     # Bộ kiểm thử Python (unittest)
+│   ├── _paths.py                     # Cấu hình sys.path tới desktop/ và tests/python/
+│   ├── test_hand_tracking.py         # Unit tests & integration tests cho logic đếm ngón tay
+│   ├── test_heart_effects.py         # Kiểm thử nhận diện và hiệu ứng trái tim AR
+│   ├── test_energy_box_effects.py    # Kiểm thử khối lập phương 3D, phép chiếu phối cảnh & Orb Burst
+│   ├── test_portal_effects.py        # Kiểm thử nhận diện chữ L & màng tam giác vuông 6 trạng thái
+│   ├── test_butterfly_effects.py     # Kiểm thử nhận diện bàn tay mở, sprite cánh bướm 3D & đàn bướm
+│   └── test_main.py                  # Kiểm thử tham số, HUD và giải phóng webcam
+├── web/                          # Frontend Softlab (React, Vite, Three.js 3D Workspace, Terminal & Admin UI)
+├── api/                          # Vercel Node.js serverless endpoints (/api/admin/*, /api/analytics/*, /api/site/*)
+├── server/                       # Backend handlers, analytics validation, reports & control persistence
+├── supabase/migrations/          # SQL migrations cho schema private softlab & RLS
+├── scripts/                      # Scripts khởi chạy môi trường local (Docker Postgres/GoTrue + Vite/API)
+├── docs/
+│   ├── admin/                    # Tài liệu Admin, Analytics & Verification
+│   └── deployment/               # Hướng dẫn triển khai Production
+├── artifacts/                    # Ảnh kiểm chứng UI (admin-v1/, workspace-v3/)
+└── README.md                     # Tài liệu hướng dẫn & mục lục chính
 ```
+
+---
+
+## Mục lục tài liệu (Documentation Index)
+
+- **Admin & Terminal Control**: [`docs/admin/README.md`](docs/admin/README.md) — Kiến trúc phân quyền, cài đặt local/Supabase, API và quản trị qua Terminal.
+- **Analytics & Privacy**: [`docs/admin/analytics.md`](docs/admin/analytics.md) — Cơ chế opt-in, danh sách event cho phép và giải thích 13 màn hình báo cáo.
+- **Admin Verification**: [`docs/admin/verification.md`](docs/admin/verification.md) — Kết quả kiểm thử cô lập và đo kích thước bundle.
+- **Deployment Guide**: [`docs/deployment/DEPLOYMENT_GUIDE.md`](docs/deployment/DEPLOYMENT_GUIDE.md) — Triển khai Vercel + Supabase, biến môi trường và checklist trước khi mở production.
+- **Visual Artifacts**: [`artifacts/admin-v1/`](artifacts/admin-v1/) & [`artifacts/workspace-v3/`](artifacts/workspace-v3/) — Ảnh chụp kiểm chứng giao diện Admin V1 và Workspace V3.
 
 ---
 
@@ -80,18 +102,18 @@ ai-realtime-camera-detection/
 ### 1. Chạy ứng dụng trực tiếp (Môi trường ảo `.venv` đã cài sẵn)
 
 ```bash
-cd "/Users/jarvisvrs1/Desktop/AI Real-Time Camera Detection"
-./.venv/bin/python main.py
+cd "/Users/jarvisvrs1/AI Real-Time Camera Detection"
+./.venv/bin/python desktop/main.py
 ```
 
 Nếu cài mới trên Mac Apple Silicon với macOS 15 trở lên, mở thư mục dự án rồi tạo môi trường bằng Python 3.12.
 
 ```bash
 python3.12 -m venv .venv
-./.venv/bin/python -m pip install -r requirements.txt
-./.venv/bin/python repair_mediapipe_metadata.py
+./.venv/bin/python -m pip install -r desktop/requirements.txt
+./.venv/bin/python desktop/repair_mediapipe_metadata.py
 ./.venv/bin/python -m pip check
-./.venv/bin/python main.py
+./.venv/bin/python desktop/main.py
 ```
 
 Lần chạy đầu có thể cần mạng để tải trọng số YOLO. Trên macOS, cấp quyền Camera cho ứng dụng đang chạy lệnh nếu hệ thống yêu cầu.
@@ -102,24 +124,28 @@ MediaPipe 0.10.31 dùng chung OpenCV với Ultralytics. Wheel chính thức có 
 
 ```bash
 # Giảm kích thước ảnh suy luận YOLO xuống 480 để tăng thêm FPS trên M1 8GB RAM
-./.venv/bin/python main.py --imgsz 480
+./.venv/bin/python desktop/main.py --imgsz 480
 
 # Tắt chế độ lật gương (mirror) webcam
-./.venv/bin/python main.py --no-mirror
+./.venv/bin/python desktop/main.py --no-mirror
 
 # Thay đổi ngưỡng confidence của YOLO (mặc định 0.40)
-./.venv/bin/python main.py --conf 0.50
+./.venv/bin/python desktop/main.py --conf 0.50
 
 # Đổi chỉ số camera
-./.venv/bin/python main.py --camera 1
+./.venv/bin/python desktop/main.py --camera 1
 
 # Dùng tệp Hand Landmarker đã có
-./.venv/bin/python main.py --hand-model /duong-dan/hand_landmarker.task
+./.venv/bin/python desktop/main.py --hand-model /duong-dan/hand_landmarker.task
 ```
 
-### 3. Chạy bộ kiểm thử tự động (Unit Tests)
+### 3. Chạy bộ kiểm thử tự động (Unit Tests & Web Build)
 
 ```bash
-cd "/Users/jarvisvrs1/Desktop/AI Real-Time Camera Detection"
-./.venv/bin/python -m unittest discover -v
+# Python tests (chạy từ gốc repo)
+./.venv/bin/python -m unittest discover -s tests/python -v
+
+# Frontend unit tests & production build
+npm test --prefix web
+npm run build --prefix web
 ```

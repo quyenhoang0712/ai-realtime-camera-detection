@@ -1,85 +1,168 @@
-# Softlab Admin V1
+# Softlab Admin V1 — Architecture, Setup & API
 
-Type `/admin` in the Terminal or open `/admin`. The password form submits directly to the same-origin API. Access requires both a successful Supabase Auth password grant and a UUID in `softlab.admin_users`. The dashboard opens at `/admin/overview`. Admin and privacy routes load independently of the room, webcam and inference modules.
+Type `/admin` in the Softlab terminal or open `/admin` directly (`/admin` is omitted from guest `help` and autocomplete). The password form submits directly to the same-origin API. Admin and privacy routes load independently of the 3D room, webcam, and inference modules.
 
-## Set up a hosted environment
+---
 
-1. Use a dedicated Supabase project for production. Use another database and Auth tenant for previews and development. In Authentication, enable email/password, disable **Allow new users to sign up**, and leave anonymous sign-ins disabled. Add a confirmed administrator using Authentication → Users. Copy the user's UUID.
-2. Enable Supabase Cron (`pg_cron`) under Integrations. Run the complete [migration](../../supabase/migrations/20261203024451_admin_analytics.sql) once as the database owner in SQL Editor. It creates the private schema, indexes, policies, backend role, retention function and, if Cron is enabled, the nightly job. Keep `softlab` out of the Data API's exposed schemas.
-3. In a trusted SQL client, grant the app a dedicated database login and allowlist the confirmed administrator. Replace the sample UUID with the real UUID. In psql, `\password` prompts privately. Save the generated database password in the server's secret store.
+## Architecture & Security Model
 
+- **Terminal integration**: Guest and administrator modes share the mounted Terminal window, language controls, and visual viewport handling. Entering `/admin` lazy-loads authentication and the dashboard; once verified, the window expands to `root@softlab:~#`.
+- **Root prompt**: Allowed commands (`web/src/admin/commands.ts`) are `help`, `overview`, `visitors`, `live`, `sources`, `devices`, `rooms`, `tools`, `logs`, `availability`, `assistant`, `library`, `features`, `security`, `settings`, `refresh`, `clear`, `logout`, and `exit`. Unknown input is discarded.
+- **Authorization**: Access requires BOTH:
+  1. A valid email/password sign-in against Supabase Auth (`POST /auth/v1/token?grant_type=password`), AND
+  2. Membership in PostgreSQL table `softlab.admin_users(user_id)`.
+- **Sessions & revocation**: On sign-in, the server generates a 256-bit random session token, stores its SHA-256 digest in `softlab.admin_sessions` with a 1-hour expiry, and sets an `HttpOnly; SameSite=Strict` cookie (`__Host-softlab_admin` in HTTPS production, `softlab_admin` on local HTTP). Signing out deletes the session row immediately. Administrators can also revoke other open sessions from `/admin/security`.
+- **Live activity**: Shows active sessions (`ended = false`, `last_active >= now() - 120 seconds`) and up to 50 newest non-heartbeat events from the last 10 minutes, polling every 30 seconds while visible.
+- **Database least privilege**: Schema `softlab` is revoked from `public` and all 9 tables enforce Row Level Security (`RLS`). The runtime role `softlab_app` inherits `softlab_backend`, which can read the allowlist, read/write session and analytics tables, delete `admin_sessions`, and update `system_settings(retention_days, controls, controls_revision)`. It **cannot** insert/modify `admin_users`, change `system_settings.dataset`, or execute `softlab.maintain()`.
+
+---
+
+## Local Development Setup
+
+### Prerequisites
+- Node.js `24.x` (`node --version`)
+- Docker Desktop running (isolated local PostgreSQL `127.0.0.1:54329` + Supabase GoTrue Auth `127.0.0.1:54328`), **or** external PostgreSQL and Supabase Auth credentials configured in `.env.local`.
+
+### 1. Install Dependencies
+```bash
+npm ci
+npm ci --prefix web
+```
+
+### 2. Provision Local Stack & Start Dev Servers
+Recommended one-command startup from repository root:
+```bash
+npm run dev
+```
+This (`scripts/dev.mjs`) automatically:
+1. Starts/initializes local PostgreSQL (`softlab-pg-local` on `127.0.0.1:54329`) and GoTrue Auth (`softlab-auth-local` on `127.0.0.1:54328`, public signup disabled), applies `supabase/migrations/20261203024451_admin_analytics.sql` followed by `supabase/migrations/20261203081439_terminal_controls.sql`, sets `system_settings.dataset = 'test'`, creates the restricted `softlab_app` role, and writes gitignored `.env.local` if absent (existing user-configured `.env.local` external URLs are preserved).
+2. Starts the local API server (`server/local.mjs`) on `http://127.0.0.1:4174`.
+3. Starts Vite (`web/`) on `http://127.0.0.1:5173/` with `/api/` proxied to port `4174`.
+
+To run the API and frontend separately against an already configured `.env.local`:
+```bash
+npm run dev:api
+npm run dev --prefix web -- --host 127.0.0.1 --port 5173
+```
+
+### 3. Provision an Administrator Account
+Never hardcode credentials or enable public signups. Run:
+```bash
+npm run admin:provision
+```
+Provide an email and password (minimum 10 characters; hidden input in interactive terminals). The script creates or updates a confirmed user in Supabase Auth, inserts the user UUID into `softlab.admin_users`, and logs `admin_provisioned` in `softlab.admin_audit_logs`. Open `http://127.0.0.1:5173/admin` or run `/admin` in the terminal to sign in.
+
+---
+
+## Set up a Hosted Environment (Production / Staging)
+
+See also the [Production Deployment Guide](../deployment/DEPLOYMENT_GUIDE.md) and [environment variable template](../../.env.example).
+
+1. Use separate Supabase projects for **Production** and **Staging/Preview**. In **Authentication → Providers / Settings**, enable **Email/Password**, disable **Allow new users to sign up**, and keep **Anonymous sign-ins** disabled. Create confirmed administrator user(s) under **Authentication → Users** and copy their UUIDs.
+2. Under **Integrations → Cron**, enable `pg_cron`. Run both migrations in order once as the database owner in **SQL Editor**:
+   1. [`supabase/migrations/20261203024451_admin_analytics.sql`](../../supabase/migrations/20261203024451_admin_analytics.sql) — creates private schema `softlab`, 9 RLS-protected tables, indexes, `softlab_backend`, `softlab.maintain()`, and nightly cron schedule.
+   2. [`supabase/migrations/20261203081439_terminal_controls.sql`](../../supabase/migrations/20261203081439_terminal_controls.sql) — adds `controls` JSONB + optimistic concurrency `controls_revision` to `softlab.system_settings`.
+   Keep `softlab` excluded from Supabase Data API **Exposed schemas**.
+3. Create the restricted database login, allowlist your admin UUID(s), and configure dataset mode (`'production'` in prod, `'test'` in staging/preview):
    ```sql
    create role softlab_app login in role softlab_backend;
+   \password softlab_app
+
    insert into softlab.admin_users(user_id)
    values ('<confirmed Supabase Auth user UUID>');
-   update softlab.system_settings set dataset='production' where singleton;
+
+   update softlab.system_settings
+   set dataset = 'production' -- use 'test' in staging/preview DBs
+   where singleton;
    ```
-
-   ```text
-   \password softlab_app
-   ```
-
-   Use `dataset='test'` in the isolated testing database. Revoking an administrator with `delete from softlab.admin_users where user_id = '<UUID>'` invalidates their sessions through the foreign key. Changing a password alone leaves existing app sessions valid until expiry. Delete that user's rows in `softlab.admin_sessions` for immediate revocation.
-
-4. In Vercel, use this repository's root as Root Directory. Use Node.js 24.x. The checked-in install and build commands install both dependency sets and produce `web/dist`. The eight files in `api/` are Node Functions. The SPA rewrite excludes API paths. Set the following variables **on the server**, scoped to the intended environment. The example file is at [the repository root](../../.env.example).
+4. In Vercel (`vercel.json`), use repository root as **Root Directory** and Node.js `24.x`. The checked-in build installs root + `web/` dependencies and builds `web/dist`; the 10 files under `api/` (`api/admin/*`, `api/analytics/*`, `api/site/*`) run as Node Functions while SPA rewrites exclude `/api/*`. Set these server-side environment variables scoped to each environment (no `VITE_` secret or service-role key required):
 
    | Variable | Value |
    | --- | --- |
-   | `DATABASE_URL` | Supabase Connect → transaction pooler URI, using the dedicated login, its URL-encoded password and the project reference in the pooler username. Use the hostname and port supplied by the dashboard. The server uses two connections per instance and disables prepared statements. |
-   | `DATABASE_CA_PEM` | Optional PEM root CA from the database connection settings if the default system trust roots do not validate the server certificate. Newlines or literal `\n` are supported. |
-   | `SUPABASE_URL` | Project URL, such as `https://<project-ref>.supabase.co`, without a trailing slash. |
-   | `SUPABASE_PUBLISHABLE_KEY` | Publishable key for this Auth project. The browser does not need it. |
-   | `APP_ORIGIN` | Exact origin including scheme, with no trailing slash. Use `https://softlab404.vercel.app` for its production domain. Each test or preview needs its own matching origin. |
-   | `RATE_LIMIT_SECRET` | Independent random secret of at least 32 characters, e.g. generate with `openssl rand -hex 32`. |
-   | `ANALYTICS_MODE` | `production` requires Vercel's `VERCEL_ENV=production` and production dataset. `test` requires a nonproduction environment and test dataset. Any other value disables ingestion. |
-   | `ANALYTICS_CAMPAIGNS` | Optional comma-separated list of safe public campaign, medium or source slugs. Lowercase letters, digits, hyphens and underscores, up to 40 characters. Never configure personal identifiers or secrets. |
-   | `ANALYTICS_REFERRERS` | Optional comma-separated list of public referring domains approved for storage beyond the built-in platforms. |
+   | `DATABASE_URL` | Supabase transaction pooler URI using `softlab_app` and its URL-encoded password (`ssl` + transaction pooler compatible; 2 connections/instance, prepared statements disabled). |
+   | `DATABASE_CA_PEM` | Optional PEM root CA if custom TLS validation is needed (`\n` supported). |
+   | `SUPABASE_URL` | Project URL (`https://<project-ref>.supabase.co`, no trailing slash). |
+   | `SUPABASE_PUBLISHABLE_KEY` | Publishable/anon key for this Auth project (server-side only). |
+   | `APP_ORIGIN` | Exact origin without trailing slash (e.g., `https://softlab404.vercel.app`). Required for `POST` origin checks. |
+   | `RATE_LIMIT_SECRET` | Random secret >= 32 characters (`openssl rand -hex 32`). |
+   | `ANALYTICS_MODE` | `production` requires `VERCEL_ENV=production` and `dataset = 'production'`; `test` requires non-production and `dataset = 'test'`. Any other value disables ingestion. |
+   | `ANALYTICS_CAMPAIGNS` | Optional comma-separated allowlist of public UTM slugs (`^[a-z0-9_-]{1,40}$`). |
+   | `ANALYTICS_REFERRERS` | Optional comma-separated list of additional public referring domains beyond built-in platforms. |
 
-   Vercel supplies `VERCEL` and `VERCEL_ENV`. Enable system environment variables for the project. Configure separate secrets for preview and production. No service-role key or frontend environment variable is required.
-
-5. Verify the retention job under Integrations → Cron. If Cron was enabled after migration, run the following as the database owner. The schedule runs at 18:15 UTC, or 01:15 in Ho Chi Minh City. Check the job's run history after its first execution. On standalone PostgreSQL an owner-operated daily scheduler can call the same function.
-
+   Enable Vercel **System Environment Variables** (`VERCEL` and `VERCEL_ENV`).
+5. Verify the nightly retention schedule (`18:15 UTC` / `01:15 Asia/Ho_Chi_Minh`):
+   ```sql
+   select * from cron.job where jobname = 'softlab-retention';
+   ```
+   If `pg_cron` was enabled after running migrations, schedule it explicitly:
    ```sql
    select cron.schedule('softlab-retention','15 18 * * *','select softlab.maintain()');
    ```
+6. After deployment, verify anonymous `GET /api/admin/report` returns HTTP `401` JSON, sign in via `/admin`, and test a **consented preview visit in an isolated test database**.
 
-6. Once deployment is authorized, check that anonymous `GET /api/admin/report` returns JSON and HTTP 401, sign in with an allowlisted administrator, and verify a **consented preview visit in its isolated database**. The production dashboard starts with the traffic actually collected there.
+Platform references: [Supabase password authentication](https://supabase.com/docs/guides/auth/passwords), [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), [Supabase Cron](https://supabase.com/docs/guides/cron/quickstart), [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite), and [Vercel request metadata](https://vercel.com/docs/headers/request-headers).
 
-Platform references cover [Supabase password authentication](https://supabase.com/docs/guides/auth/passwords), [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), [Supabase Cron](https://supabase.com/docs/guides/cron/quickstart), [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite) and [Vercel request metadata](https://vercel.com/docs/headers/request-headers).
+---
 
-## Run locally
+## Managing Admin Access
 
-Use Node 24.x. From the repository root run `npm ci`, then `npm ci --prefix web`. Copy `.env.example` to the ignored root file `.env.local` and use the isolated database and Auth values. Start the API with `npm run dev:api`, then run `npm run dev --prefix web -- --host 127.0.0.1 --port 5173`. Open `http://127.0.0.1:5173/admin`. Vite proxies `/api/` to loopback port 4174. An unconfigured backend returns an error on sign-in and never grants dashboard access.
+- **Revoke an admin immediately** (`softlab.admin_sessions` cascades on delete):
+  ```sql
+  delete from softlab.admin_users where user_id = '<USER_UUID>';
+  ```
+- **Force logout without removing admin membership** (changing a Supabase Auth password alone does not invalidate existing app cookies):
+  ```sql
+  delete from softlab.admin_sessions where user_id = '<USER_UUID>';
+  ```
+- **Self-service session revocation**: Click **Revoke other sessions** in `/admin/security`.
 
-## API
+---
 
-All paths are relative to the same origin. JSON responses carry private, no-store caching. Writes check the configured Origin. Login, settings and ingestion accept JSON.
+## Terminal Management & Live Controls
 
-| Method and path | Behavior |
+Signed-in administrators can update live site configuration via `/admin/*`:
+- **Availability (`/admin/availability`)**: Controls implemented room access (`node_01`). Unimplemented rooms (`node_02`) stay read-only and are rejected server-side (`400`) if targeted.
+- **Features (`/admin/features`)**: Enables/disables each registered tool in `TOOL_REGISTRY` (`12` tools synchronized across Terminal, Room Hotspots, MonitorOS, and Mobile Dock).
+- **Settings (`/admin/settings`)**: Configures raw analytics retention (`7`–`365` days), maintenance mode (pauses room entry while keeping guest Terminal and `/admin` available), and bilingual terminal notices.
+- **Library (`/admin/library`)**: Controls publication status, bilingual titles, and learning notes for CV Library chapters (`chapter-<id>`). Unpublished chapter text is stripped from public payloads.
+- **Assistant (`/admin/assistant`)**: Stores private bilingual draft instructions (`assistant`), excluded from `/api/site/config`. Provider usage, tokens, and costs remain unavailable until a backend LLM integration exists.
+
+Public clients poll `/api/site/config` on entry, window focus, visibility change, and every 30 seconds. Every write to `POST /api/admin/control` requires a live admin session, matching `APP_ORIGIN`, and current `controls_revision` (`409` on stale concurrent write), recording `update_<key>` in `softlab.admin_audit_logs`.
+
+---
+
+## API Reference
+
+All paths are same-origin. JSON responses carry `Cache-Control: private, no-store`. State-changing requests verify `Origin === APP_ORIGIN`. Unavailable backends return `503`; rate limits return `429`.
+
+| Method & Path | Behavior |
 | --- | --- |
-| GET /api/analytics/config | Returns collection status and approved campaign/domain vocabulary. The tracker requests this after consent. |
-| POST /api/analytics/ingest | Accepts one session, one consented visitor, coarse context and 1–24 events. Maximum 16 KiB. Returns 204 on success, duplicates of an existing batch, admin exclusion or disabled collection. Unknown fields, invalid dates, IDs or categories return 400. |
-| POST /api/admin/login | Accepts `email` and `password`, maximum 2 KiB. Returns a one-hour opaque session cookie upon successful Auth and allowlist checks. Failure is generic. Shared PostgreSQL limits allow 8 attempts per IP and 12 per normalized account in 10 minutes. |
-| GET /api/admin/session | Reports expiry and environment to an authenticated administrator. Missing, expired or revoked sessions return 401. |
-| GET /api/admin/report | Returns a named report. `page` accepts overview, live, visitors, sources, geography, devices, rooms, tools, terminal, journey, errors, settings or security. |
-| GET /api/admin/export | Downloads an aggregated CSV for overview (daily totals), devices, sources, rooms, tools or errors. Audited. |
-| POST /api/admin/settings | Accepts `{"retention":90}`, from 7 to 365 days. Changes take effect at the next maintenance run. Audited. |
-| POST /api/admin/logout | Deletes the server session and expires the browser cookie. Audited. |
+| `GET /api/analytics/config` | Returns collection state and approved campaign/referrer vocabulary after consent check (honors `DNT: 1` / `Sec-GPC: 1`). |
+| `POST /api/analytics/ingest` | Accepts `consent`, `session`, `visitor`, coarse `context`, and `1`–`24` events (max `16 KiB`). Returns `204` on success, duplicate event IDs, admin exclusion, or disabled collection; `400` on invalid payload. |
+| `GET /api/site/config` | Public read-only configuration returning `{ revision, controls }` (switches, notice, published chapters; hides unpublished chapter bodies and private `assistant` draft). |
+| `POST /api/admin/login` | Accepts `email` and `password` (max `2 KiB`). Sets a 1-hour opaque cookie after Supabase Auth + `softlab.admin_users` verification. Rate-limited (`8` attempts/10 min per IP, `12`/10 min per normalized email). |
+| `GET /api/admin/session` | Returns expiry and environment metadata for the active session, or `401`. |
+| `GET /api/admin/report` | Returns report data (`overview`, `live`, `visitors`, `sources`, `geography`, `devices`, `rooms`, `tools`, `terminal`, `journey`, `errors`, `settings`, `security`). Supports `period=today\|yesterday\|7\|30\|90\|custom` with inclusive `from`/`to` (`<= 366` days) in `Asia/Ho_Chi_Minh`. |
+| `GET /api/admin/export` | Downloads formula-safe CSV for `overview`, `devices`, `sources`, `rooms`, `tools`, or `errors`. Audited (`export_<report>`). |
+| `POST /api/admin/settings` | Updates `retention_days` (`7`–`365`) or revokes other open admin sessions. Audited. |
+| `GET /api/admin/control` | Returns full control document (`revision`, `controls`, metadata) to an authenticated administrator. |
+| `POST /api/admin/control` | Atomically patches a single control key with optimistic locking (`revision`) and logs `update_<key>`. |
+| `POST /api/admin/logout` | Deletes current session row and clears cookie. Audited. |
 
-Report and export parameters accept `period=today|yesterday|7|30|90|custom`. Custom dates use inclusive `from=YYYY-MM-DD&to=YYYY-MM-DD`, up to 366 days. Civil-day boundaries use Asia/Ho_Chi_Minh. Stored instants use PostgreSQL `timestamptz`. Unavailable services return 503. Rate limits return 429.
+---
 
-## Database schema
+## Database Schema (`softlab`)
 
-| Private table | Contents and lifecycle |
+| Table | Contents & Lifecycle |
 | --- | --- |
-| analytics_sessions | Random session and visitor UUIDs, server start, latest observed activity, coarse acquisition/device/country fields and current section. Indexed by start, visitor and live activity. |
-| analytics_events | UUID primary key, session foreign key, allowed category and optional bounded duration, client occurrence time and authoritative server receipt time. One start per session. |
-| application_errors | One category per error event, keyed to its event ID. Raw records cascade on expiry. |
-| analytics_daily_rollups | Ho Chi Minh City date, session starts, daily unique visitors, views and errors. Retained for two years. |
-| admin_users | Auth user UUID allowlist. Removing the Auth user removes their authorization. |
-| admin_sessions | SHA-256 digest of a 256-bit random cookie, administrator foreign key and absolute expiry. |
-| admin_audit_logs | Login, denial, logout, settings changes and exports. Stores administrator UUID when known. Kept for one year. |
-| system_settings | Data environment marker and configurable raw retention, initially disabled and 90 days. Only the database owner can change the environment marker. |
-| request_limits | HMAC bucket keys, counters and expiry. A shared atomic database update enforces limits across functions. Expired buckets are swept nightly. |
+| `analytics_sessions` | Random session & visitor UUIDs, start/last-active `timestamptz`, `ended` flag, coarse attribution/device/country/viewport/language fields. |
+| `analytics_events` | UUID PK, session FK (`on delete cascade`), allowlisted category `name`, bounded `detail` & `duration_ms`, client `occurred_at`, server `received_at`. Unique `session_start` per session. |
+| `application_errors` | Error category indexed per `event_id`; cascades on raw purge. |
+| `analytics_daily_rollups` | Civil-day totals (`Asia/Ho_Chi_Minh`) for sessions, unique daily visitors, `page_view`s, and errors; retained for 730 days. |
+| `admin_users` | Allowlisted Supabase Auth `user_id` FK (`on delete cascade`). |
+| `admin_sessions` | SHA-256 cookie digest, `user_id` FK (`on delete cascade`), `expires_at`. |
+| `admin_audit_logs` | Login, denial, logout, provisioning, settings/control updates, revocations, and CSV exports; retained for 1 year. |
+| `system_settings` | Singleton (`dataset`, `retention_days`, `controls`, `controls_revision`). |
+| `request_limits` | PostgreSQL-backed HMAC counters with expiration for ingestion and login throttling. |
 
-Every table has RLS enabled; the schema grants no public access. The backend role can read the allowlist and perform the necessary operations. It cannot add an administrator, change the environment marker or execute maintenance. Supply the restricted login to the application.
+Related documents: [Analytics & Event Definitions](analytics.md) · [Verification Report](verification.md) · [Production Deployment Guide](../deployment/DEPLOYMENT_GUIDE.md)

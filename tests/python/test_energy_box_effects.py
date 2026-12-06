@@ -3,6 +3,7 @@ import unittest
 
 import numpy as np
 
+import _paths  # noqa: F401
 from energy_box_effects import (
     ACTIVATION_HOLD_SECONDS,
     BURST_DURATION,

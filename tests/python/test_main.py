@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
+import _paths  # noqa: F401
 import main
 from hand_tracking import HandTrackingSummary
 
