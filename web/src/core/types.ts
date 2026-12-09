@@ -2,21 +2,12 @@ export type CoreSource = 'system' | 'room' | 'vision' | 'terminal' | 'pip' | 'co
 
 export type CorePermission =
   | 'vision.camera'
-  | 'vision.ghost'
   | 'room.navigate'
   | 'terminal.exec'
   | 'pip.read'
 
-export type GhostLifecycleState =
-  | 'IDLE'
-  | 'GESTURE_DETECTED'
-  | 'CHARGING'
-  | 'DISSOLVING'
-  | 'GHOST_ACTIVE'
-  | 'RESTORING'
-
 /**
- * Typed Core Event Contracts (Phase 05 — Core Engine V1).
+ * Typed Core Event Contracts (Core Engine V1).
  * Raw camera frames and biometric hand landmarks are strictly prohibited in event payloads.
  */
 export interface CoreEventMap {
@@ -40,16 +31,40 @@ export interface CoreEventMap {
     reason: 'user' | 'exit' | 'error' | 'disabled'
   }
   'gesture.detected': {
-    gesture: 'index_hold' | 'open_palm'
+    gestureId: string
+    gestureName: string
     handLabel: 'Left' | 'Right' | '?'
-    state: GhostLifecycleState
+    phase: string
     progress: number
   }
-  'vision.ghost.activated': {
-    trigger: 'gesture' | 'terminal' | 'api'
+  'gesture.pinch.started': {
+    gestureId: 'SGP-004'
+    handLabel: 'Left' | 'Right'
+    normalizedDistance: number
   }
-  'vision.ghost.deactivated': {
-    trigger: 'gesture' | 'escape' | 'terminal' | 'camera_stop' | 'mask_lost' | 'api'
+  'gesture.pinch.ended': {
+    gestureId: 'SGP-004'
+    handLabel: 'Left' | 'Right'
+    reason: 'released' | 'tracking_loss' | 'camera_stop' | 'reset'
+    durationMs: number
+  }
+  'gesture.dualPinch.started': {
+    gestureId: 'SGP-005'
+    hands: readonly ['Left', 'Right']
+  }
+  'gesture.dualPinch.ended': {
+    gestureId: 'SGP-005'
+    reason: 'released' | 'tracking_loss' | 'camera_stop' | 'reset'
+    remainingHand: 'Left' | 'Right' | null
+    durationMs: number
+  }
+  'gesture.electricLink.started': {
+    gestureId: 'SGP-006'
+  }
+  'gesture.electricLink.ended': {
+    gestureId: 'SGP-006'
+    reason: 'released' | 'tracking_loss' | 'camera_stop' | 'reset'
+    durationMs: number
   }
   'terminal.command.executed': {
     command: string
@@ -88,9 +103,7 @@ export interface CoreState {
   readonly activeRoom: string | null
   readonly cameraLive: boolean
   readonly cameraFacing: 'user' | 'environment'
-  readonly ghostState: GhostLifecycleState
-  readonly ghostActive: boolean
-  readonly ghostBackgroundReady: boolean
+  readonly activeGesture: string | null
   readonly lastCommand: string | null
   readonly lastPipAction: string | null
 }

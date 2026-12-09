@@ -118,19 +118,19 @@ test('canvas router prevents CameraTab vs WorkspaceModal race conditions across 
   })
 })
 
-test('skeleton draws 21 hand landmarks, red landmark 8 countdown ring, and 15% dim on non-index fingers during Ghost charge', () => {
+test('skeleton draws 21 hand landmarks, highlights index finger, and dims non-index fingers to 15% when SGP-001 POINTER is active', () => {
   const hand = hands([raw('count2')])[0]
 
   const base = createMockDrawEnv()
-  skeleton(base.ctx, hand)
+  skeleton(base.ctx, hand, false)
   assert.equal(base.counts.arc, 42)
   assert.equal(base.counts.fillRect, 0)
 
-  const charging = createMockDrawEnv()
-  skeleton(charging.ctx, hand, 0.6)
-  assert.equal(charging.counts.arc, 44) // 42 landmark arcs + background track + progress arc
-  assert.equal(charging.counts.fillRect, 1) // landmark 8 glow
-  assert.ok(charging.alphas.some(a => Math.abs(a - 0.15) < 1e-6))
+  const pointer = createMockDrawEnv()
+  skeleton(pointer.ctx, hand, true)
+  assert.equal(pointer.counts.arc, 42) // no countdown ring
+  assert.equal(pointer.counts.fillRect, 1) // landmark 8 pointer glow
+  assert.ok(pointer.alphas.some(a => Math.abs(a - 0.15) < 1e-6))
 })
 
 test('overlay filters jitter per hand, preserves identity across model reordering and fades missing tracks', () => {

@@ -1,5 +1,7 @@
 export * from './types'
 export * from './features'
+export * from './pinch'
+export * from './electricLink'
 export * from './validator'
 export * from './cooldown'
 export * from './registry'

@@ -53,9 +53,7 @@ export function createCoreEngine(options?: {
       state.patch({
         activeRoom: null,
         cameraLive: false,
-        ghostState: 'IDLE',
-        ghostActive: false,
-        ghostBackgroundReady: false,
+        activeGesture: null,
       }),
     )
     events.on('camera.started', e =>
@@ -64,16 +62,11 @@ export function createCoreEngine(options?: {
     events.on('camera.stopped', () =>
       state.patch({
         cameraLive: false,
-        ghostState: 'IDLE',
-        ghostActive: false,
-        ghostBackgroundReady: false,
+        activeGesture: null,
       }),
     )
-    events.on('vision.ghost.activated', () =>
-      state.patch({ ghostState: 'GHOST_ACTIVE', ghostActive: true }),
-    )
-    events.on('vision.ghost.deactivated', () =>
-      state.patch({ ghostState: 'IDLE', ghostActive: false }),
+    events.on('gesture.detected', e =>
+      state.patch({ activeGesture: e.payload.phase === 'IDLE' ? null : e.payload.gestureId }),
     )
     events.on('terminal.command.executed', e =>
       state.patch({ lastCommand: e.payload.command }),

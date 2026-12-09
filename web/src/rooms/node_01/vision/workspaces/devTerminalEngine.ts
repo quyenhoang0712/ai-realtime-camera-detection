@@ -7,7 +7,6 @@ export const DEV_TERMINAL_COMMANDS = [
   'ls',
   'status',
   'gesture',
-  'ghost',
   'python',
   'vision',
   'pipeline',
@@ -43,7 +42,6 @@ export type DevCommandAction =
   | { type: 'clear' }
   | { type: 'exit' }
   | { type: 'exit-room' }
-  | { type: 'ghost'; action: 'activate' | 'deactivate' | 'status' }
 
 export function autocompleteDevCommand(prefix: string): string | null {
   const clean = prefix.trim().toLowerCase()
@@ -68,20 +66,11 @@ export function executeDevCommand(
   const vi = lang === 'vi'
   let out: DevTerminalOutputLine[] = []
 
-  if (cmd === 'ghost' || cmd.startsWith('ghost ')) {
-    const sub = cmd.split(/\s+/)[1] || 'status'
-    const action = sub === 'on' || sub === 'activate' ? 'activate' : sub === 'off' || sub === 'deactivate' ? 'deactivate' : sub === 'status' ? 'status' : null
-    if (!action) {
-      return { type: 'append', lines: [{ kind: 'muted', text: vi ? 'Cú pháp: ghost [on|off|status]' : 'Usage: ghost [on|off|status]' }] }
-    }
-    return { type: 'ghost', action }
-  }
-
   switch (cmd) {
     case 'help':
       out = [
         { kind: 'accent', text: vi ? 'Lệnh được hỗ trợ:' : 'Whitelisted developer commands:' },
-        { kind: 'out', text: '  help      about     ls        status    gesture   ghost' },
+        { kind: 'out', text: '  help      about     ls        status    gesture' },
         { kind: 'out', text: '  python    vision    pipeline  models' },
         { kind: 'out', text: '  version   date      whoami    clear   exit    room exit' },
       ]
@@ -93,7 +82,7 @@ export function executeDevCommand(
         { kind: 'out', text: `  active   : ${g?.activeId ? `${g.activeId} (${g.activeName})` : 'none'}` },
         { kind: 'out', text: `  phase    : ${g?.phase ?? 'IDLE'} · progress=${Math.round((g?.progress ?? 0) * 100)}% · hand=${g?.handLabel ?? '?'}` },
         { kind: 'out', text: `  cooldown : ${Math.round(g?.cooldownRemainingMs ?? 0)} ms · last=${g?.lastExecutedId ?? 'none'} (${g?.lastReason ?? 'idle'})` },
-        { kind: 'muted', text: '  registered: SGP-001 POINTER (active), SGP-002 GHOST (active), SGP-003 HELLO (reserved)' },
+        { kind: 'muted', text: '  registered: SGP-001 POINTER, SGP-004 PINCH, SGP-005 DUAL_PINCH, SGP-006 ELECTRIC_LINK, SGP-003 HELLO (reserved)' },
       ]
       break
     }
@@ -138,8 +127,8 @@ export function executeDevCommand(
         {
           kind: 'out',
           text: vi
-            ? '  MediaPipe HandLandmarker (21 điểm mốc/tay) + ImageSegmenter -> Gesture Protocol V1 (SGP-001 POINTER, SGP-002 GHOST).'
-            : '  MediaPipe HandLandmarker (21 landmarks/hand) + ImageSegmenter -> Gesture Protocol V1 (SGP-001 POINTER, SGP-002 GHOST).',
+            ? '  MediaPipe HandLandmarker (21 điểm mốc/tay) -> Gesture Protocol V1 (SGP-001 POINTER, SGP-004 PINCH).'
+            : '  MediaPipe HandLandmarker (21 landmarks/hand) -> Gesture Protocol V1 (SGP-001 POINTER, SGP-004 PINCH).',
         },
         { kind: 'muted', text: vi ? '  Mẹo: đóng terminal và nhấn màn hình chính để mở Webcam Studio.' : '  Tip: exit terminal and click the main monitor to launch Webcam Studio.' },
       ]
@@ -157,8 +146,7 @@ export function executeDevCommand(
       out = [
         { kind: 'accent', text: vi ? 'Mô hình trong dự án:' : 'Active repository models:' },
         { kind: 'out', text: '  1. MediaPipe HandLandmarker (21-point hand pose, Web Worker)' },
-        { kind: 'out', text: '  2. MediaPipe ImageSegmenter (selfie_segmenter.tflite, Web Worker)' },
-        { kind: 'out', text: '  3. YOLO11n (yolo11n.pt — Python local detection pipeline)' },
+        { kind: 'out', text: '  2. YOLO11n (yolo11n.pt — Python local detection pipeline)' },
       ]
       break
     case 'version':

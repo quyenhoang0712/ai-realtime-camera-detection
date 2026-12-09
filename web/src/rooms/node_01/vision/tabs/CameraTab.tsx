@@ -9,7 +9,7 @@ export function HandCamera({ studio = false, native, onFullscreen, onLeave }: {
   onFullscreen?: () => void
   onLeave?: () => void
 }) {
-  const { lang, t, webcam, registerCompositeCanvas, registerOverlayCanvas, telemetry, playBlocked, settings, toggleSetting, cameraFps, videoResolution, ghostNotice } = useVision()
+  const { lang, t, webcam, registerCompositeCanvas, registerOverlayCanvas, telemetry, playBlocked, settings, toggleSetting, cameraFps, videoResolution } = useVision()
   const register = studio ? registerOverlayCanvas : registerCompositeCanvas
   const previous = useRef<HTMLCanvasElement | null>(null)
   const attach = useCallback((canvas: HTMLCanvasElement | null) => {
@@ -33,11 +33,6 @@ export function HandCamera({ studio = false, native, onFullscreen, onLeave }: {
     <div className="hand-viewport">
       {live && <canvas ref={attach} aria-label={lang === 'vi' ? 'Camera và khung xương bàn tay' : 'Camera and hand skeletons'} />}
       {message && <p role="status">{message}</p>}
-      {studio && !message && ghostNotice && <span className="ghost-caption" role="status">
-        {ghostNotice === 'active' ? 'GHOST MODE ACTIVE' : ghostNotice === 'background'
-          ? (vi ? 'Bước ra khỏi khung hình để ghi nhận nền sạch.' : 'Step out of frame to capture a clean background.')
-          : (vi ? 'WGP-01 · Không thể tách người trên thiết bị này.' : 'WGP-01 · Person segmentation unavailable.')}
-      </span>}
     </div>
     {studio ? <>
       <header className="vision-header">

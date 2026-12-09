@@ -218,7 +218,6 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
     if (exitingRoom) {
       softlabCore.events.emit('room.exit', 'room', { roomId: exitingRoom }, { dedupeKey: `room.exit:${exitingRoom}` })
       softlabCore.lifecycle.disposeScope(`room:${exitingRoom}`)
-      softlabCore.lifecycle.disposeScope('vision:ghost')
     }
     enteredAt.current=0
     resetTransitionState()

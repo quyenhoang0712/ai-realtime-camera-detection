@@ -21,7 +21,6 @@ export const commandRegistry = [
   command('WORKSPACE', 'room info', 'Thông tin phòng', 'Room details', [], 'room info 01'),
   command('WORKSPACE', 'room exit', 'Về Terminal gốc', 'Return to root', ['back', 'exit']),
   command('WORKSPACE', 'room status', 'Trạng thái các phòng', 'Room availability'),
-  command('WORKSPACE', 'ghost', 'Điều khiển Ghost Mode (on|off|status)', 'Control Ghost Mode (on|off|status)', [], 'ghost [on|off|status]'),
   command('WORKSPACE', 'enterroom', 'Mở danh sách chọn phòng', 'Open room selector', [], 'enterroom [room]'),
   command('WORKSPACE', 'cd', 'Chuyển phòng hoặc về gốc', 'Change room or return to root', [], 'cd [room|..]'),
   command('PIP', 'pip', 'Trợ lý Terminal', 'Terminal companion', [], 'pip [help]'),

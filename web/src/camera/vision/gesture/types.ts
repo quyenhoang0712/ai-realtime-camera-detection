@@ -1,6 +1,6 @@
 import type { Hand, Point } from '../hands'
 
-export type GestureId = 'SGP-001' | 'SGP-002' | 'SGP-003' | (string & {})
+export type GestureId = 'SGP-001' | 'SGP-003' | 'SGP-004' | 'SGP-005' | 'SGP-006' | (string & {})
 
 export type GesturePhase =
   | 'IDLE'

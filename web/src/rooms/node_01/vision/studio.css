@@ -92,9 +92,3 @@
   .vision-dock { width: min(94%, 420px); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); white-space: normal; }
   .vision-dock button { flex-direction: column; gap: 4px; font-size: .67rem; padding: 5px 1px; }
 }
-
-.ghost-caption {
-  position: absolute; bottom: max(16%, 95px); inset-inline: 16px;
-  text-align: center; color: #e4e9df; font-size: .8rem; letter-spacing: .06em;
-  text-shadow: 0 1px 4px #111, 0 0 8px #111; pointer-events: none;
-}

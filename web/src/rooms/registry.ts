@@ -52,7 +52,7 @@ export const ROOM_REGISTRY: readonly RoomNode[] = [
       'Computer Vision',
       'Real-time Inference',
       'Hand Tracking',
-      'Ghost Mode',
+      'Gesture Protocol',
     ],
   },
   {

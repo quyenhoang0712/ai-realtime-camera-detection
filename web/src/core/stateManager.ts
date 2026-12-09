@@ -5,9 +5,7 @@ export const INITIAL_CORE_STATE: CoreState = Object.freeze({
   activeRoom: null,
   cameraLive: false,
   cameraFacing: 'user',
-  ghostState: 'IDLE',
-  ghostActive: false,
-  ghostBackgroundReady: false,
+  activeGesture: null,
   lastCommand: null,
   lastPipAction: null,
 })

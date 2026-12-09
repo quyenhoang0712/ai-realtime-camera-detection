@@ -1,5 +1,4 @@
 import { getServiceHealth } from '../config/publicControls'
-import { softlabCore } from '../core'
 import { getSessionIdentity, SYSTEM_CONFIG } from '../config/system'
 import { getDictionary, type Lang } from '../i18n'
 import { commandCategories, commandRegistry } from '../config/commandNames'
@@ -113,24 +112,6 @@ export function runTerminalCommand(
       return { kind: 'output', lines: entries.map(c => ({ text: c.usage + '  ·  ' + c[lang] })) }
     }
     case 'version': return output(SYSTEM_CONFIG.osName + ' v' + SYSTEM_CONFIG.version)
-    case 'ghost': {
-      const sub = (args[0] || 'status').toLowerCase()
-      const action = sub === 'on' || sub === 'activate' ? 'activate' : sub === 'off' || sub === 'deactivate' ? 'deactivate' : sub === 'status' ? 'status' : null
-      if (!action) {
-        return output(lang === 'vi' ? 'Cú pháp: ghost [on|off|status]' : 'Usage: ghost [on|off|status]', 'error')
-      }
-      if (action === 'status' && !softlabCore.commands.has('vision.ghost')) {
-        const s = softlabCore.state.getState()
-        return output(
-          lang === 'vi'
-            ? `ghost: ${s.ghostState} · phòng=${s.activeRoom ?? 'none'} · camera=${s.cameraLive ? 'live' : 'off'}`
-            : `ghost: ${s.ghostState} · room=${s.activeRoom ?? 'none'} · camera=${s.cameraLive ? 'live' : 'off'}`,
-          'muted',
-        )
-      }
-      const res = softlabCore.router.dispatch('vision.ghost', { action, trigger: 'terminal' }, 'terminal')
-      return output(res.message, res.ok ? 'sage' : res.code === 'PERMISSION_DENIED' ? 'amber' : 'error')
-    }
     case 'room info': {
       const room = resolveRoomTarget(rest, rooms)
       return room ? output(room.shortPath + ' · ' + room.description[lang] + ' [' + room.statusLabel[lang] + ']') : output(dict.terminal.nodeNotFound(rest), 'error')

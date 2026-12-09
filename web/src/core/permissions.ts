@@ -15,11 +15,6 @@ export class CorePermissionManager {
     this.evaluators.set('vision.camera', state =>
       state.cameraLive ? { allowed: true } : { allowed: false, reason: 'Camera must be live first.' },
     )
-    this.evaluators.set('vision.ghost', state => {
-      if (!state.activeRoom) return { allowed: false, reason: 'Enter Room 01 before using Ghost Mode.' }
-      if (!state.cameraLive) return { allowed: false, reason: 'Start the camera before using Ghost Mode.' }
-      return { allowed: true }
-    })
   }
 
   setEvaluator(permission: CorePermission, evaluator: PermissionEvaluator): void {

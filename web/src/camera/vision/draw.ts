@@ -19,12 +19,39 @@ export function glow(ctx: Brush, p: Point, radius: number, color: string) {
   ctx.fillRect(p.x - radius, p.y - radius, 2 * radius, 2 * radius)
 }
 
+/**
+ * Draws the SGP-004 PINCH spatial Anchor Point at the midpoint of landmarks 4 & 8:
+ * small white core, thin red ring, and subtle soft glow.
+ */
+export function pinchAnchor(ctx: Brush, at: Point, radius: number) {
+  ctx.save()
+  glow(ctx, at, radius * 4.2, '#FF5252')
+  ctx.strokeStyle = '#FF5252'
+  ctx.lineWidth = radius * .42
+  ctx.beginPath()
+  ctx.arc(at.x, at.y, radius * 2.4, 0, tau)
+  ctx.stroke()
+  ctx.fillStyle = '#FFFFFF'
+  ctx.beginPath()
+  ctx.arc(at.x, at.y, radius * .72, 0, tau)
+  ctx.fill()
+  ctx.restore()
+}
+
 const chains = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [17, 0]]
-export function skeleton(ctx: Brush, hand: Hand, charge?: number) {
+
+/**
+ * Renders 21-landmark hand skeleton.
+ * - SGP-004 PINCH (anchorPoint set): highlights thumb & index chains, dims unrelated skeleton to 15%,
+ *   and renders the minimal spatial Anchor Point at the pinch midpoint.
+ * - SGP-001 POINTER (pointerActive=true): highlights index finger and dims other fingers to 15%.
+ */
+export function skeleton(ctx: Brush, hand: Hand, pointerActive = false, anchorPoint: Point | null = null) {
   const radius = clamp(hand.palm * .032, .0022, .008)
   const p = hand.p
   const alpha = ctx.globalAlpha
-  const dim = charge !== undefined && charge >= .4
+  const pinching = anchorPoint !== null
+  const dim = pinching || pointerActive
   ctx.save()
   if (dim) ctx.globalAlpha = alpha * .15
   ctx.lineJoin = ctx.lineCap = 'round'
@@ -48,13 +75,20 @@ export function skeleton(ctx: Brush, hand: Hand, charge?: number) {
   ctx.strokeStyle = '#DCE3D3'
   ctx.lineWidth = radius * .55
   ctx.stroke()
-  if (dim) {
+  if (pinching) {
+    ctx.globalAlpha = alpha
+    path(ctx, chains[0].map(i => p[i]), false)
+    ctx.stroke()
+    path(ctx, chains[1].map(i => p[i]), false)
+    ctx.stroke()
+  } else if (pointerActive) {
     ctx.globalAlpha = alpha
     path(ctx, chains[1].map(i => p[i]), false)
     ctx.stroke()
   }
   for (const [i, point] of p.entries()) {
-    ctx.globalAlpha = dim && (i < 5 || i > 8) ? alpha * .15 : alpha
+    const keepBright = pinching ? (i >= 1 && i <= 8) : pointerActive ? (i >= 5 && i <= 8) : true
+    ctx.globalAlpha = keepBright ? alpha : alpha * .15
     ctx.beginPath()
     ctx.arc(point.x, point.y, radius, 0, tau)
     ctx.strokeStyle = i === 8 ? '#FF5252' : '#B4BCA8'
@@ -64,23 +98,12 @@ export function skeleton(ctx: Brush, hand: Hand, charge?: number) {
     ctx.arc(point.x, point.y, radius * .48, 0, tau)
     ctx.fill()
   }
-  if (charge !== undefined) {
+  if (anchorPoint) {
     ctx.globalAlpha = alpha
-    const tip = p[8]
-    glow(ctx, tip, radius * 4, '#FF5252')
-    if (charge >= .2) {
-      ctx.strokeStyle = 'rgba(255, 82, 82, .22)'
-      ctx.lineWidth = radius * .6
-      ctx.beginPath()
-      ctx.arc(tip.x, tip.y, radius * 4.7, 0, tau)
-      ctx.stroke()
-      ctx.strokeStyle = '#FF5252'
-      ctx.shadowColor = '#FF5252'
-      ctx.shadowBlur = 3
-      ctx.beginPath()
-      ctx.arc(tip.x, tip.y, radius * 4.7, -Math.PI / 2, -Math.PI / 2 + tau * charge)
-      ctx.stroke()
-    }
+    pinchAnchor(ctx, anchorPoint, radius)
+  } else if (pointerActive) {
+    ctx.globalAlpha = alpha
+    glow(ctx, p[8], radius * 3.5, '#FF5252')
   }
   ctx.restore()
 }

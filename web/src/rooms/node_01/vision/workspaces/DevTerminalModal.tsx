@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { softlabCore } from '../../../../core'
 import { useVision } from '../VisionContext'
 import { WorkspaceDialog } from './WorkspaceDialog'
 import {
@@ -43,7 +42,7 @@ export default function DevTerminalModal({ onExitRoom }: { onExitRoom: () => voi
     const stages = [
       { label: 'Camera', detail: camLive ? webcam.facing : webcam.state.status, state: camLive ? 'active' : 'idle' },
       { label: 'Hand Tracking', detail: settings.tracking ? `${telemetry.modelStatus} · ${telemetry.backend}` : 'paused', state: camLive && settings.tracking && telemetry.modelStatus === 'ready' ? 'active' : 'idle' },
-      { label: 'Skeleton & Ghost', detail: settings.skeleton ? 'ready' : 'muted', state: camLive && settings.skeleton ? 'active' : 'idle' },
+      { label: 'Skeleton & Pointer', detail: settings.skeleton ? 'ready' : 'muted', state: camLive && settings.skeleton ? 'active' : 'idle' },
     ]
     const action = executeDevCommand(trimmed, lang, {
       cameraStatus: webcam.state.status,
@@ -66,21 +65,6 @@ export default function DevTerminalModal({ onExitRoom }: { onExitRoom: () => voi
     }
     if (action.type === 'exit-room') {
       onExitRoom()
-      return
-    }
-    if (action.type === 'ghost') {
-      const res =
-        action.action === 'status' && !softlabCore.commands.has('vision.ghost')
-          ? (() => {
-              const s = softlabCore.state.getState()
-              return { ok: true, code: 'OK', message: `ghost=${s.ghostState} · room=${s.activeRoom ?? 'none'} · camera=${s.cameraLive ? 'live' : 'off'}` }
-            })()
-          : softlabCore.router.dispatch('vision.ghost', { action: action.action, trigger: 'terminal' }, 'terminal')
-      setLines(prev => [
-        ...prev,
-        { kind: 'cmd', text: `guest@softlab:~/node_01$ ${trimmed}` },
-        { kind: res.ok ? 'accent' : 'muted', text: `  [${res.code}] ${res.message}` },
-      ])
       return
     }
     if (action.type === 'exit') {

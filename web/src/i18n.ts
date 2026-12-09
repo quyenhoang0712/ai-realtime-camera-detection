@@ -239,7 +239,7 @@ const en: Dictionary = {
     aboutLines: [
       '>_ softlab — personal computing environment',
       'a warm architectural 3D space where each node explores a technical craft.',
-      'online: 01 / workspace (3D studio, hand tracking & ghost mode) · offline: 02 / personal.',
+      'online: 01 / workspace (3D studio & hand tracking) · offline: 02 / personal.',
       'crafted by casablanca.',
     ],
     lsHeader: 'available nodes:',
@@ -278,7 +278,7 @@ const en: Dictionary = {
     resetCamera: 'Reset camera view',
     webglUnavailable: 'WebGL context unavailable on this browser.',
     openWorkspace: 'open vision studio',
-    capabilities: 'Camera · Hand Tracking · Ghost Mode',
+    capabilities: 'Camera · Hand Tracking · Gestures',
   },
   monitor: {
     focus: 'focus',
@@ -449,7 +449,7 @@ const vi: Dictionary = {
     aboutLines: [
       '>_ softlab — personal computing environment',
       'không gian 3D ấm áp nơi mỗi căn phòng khám phá một lĩnh vực công nghệ.',
-      'trực tuyến: 01 / workspace (phòng 3D, nhận diện tay & ghost mode) · ngoại tuyến: 02 / personal.',
+      'trực tuyến: 01 / workspace (phòng 3D & nhận diện tay) · ngoại tuyến: 02 / personal.',
       'crafted by casablanca.',
     ],
     lsHeader: 'các node hiện có:',
@@ -488,7 +488,7 @@ const vi: Dictionary = {
     resetCamera: 'Đặt lại góc nhìn',
     webglUnavailable: 'Trình duyệt này chưa hỗ trợ ngữ cảnh WebGL.',
     openWorkspace: 'mở vision studio',
-    capabilities: 'Camera · Theo dõi tay · Ghost Mode',
+    capabilities: 'Camera · Theo dõi tay · Cử chỉ',
   },
   monitor: {
     focus: 'phóng',

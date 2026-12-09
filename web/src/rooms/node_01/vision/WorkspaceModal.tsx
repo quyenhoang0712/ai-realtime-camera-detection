@@ -3,7 +3,7 @@ import { useVision } from './VisionContext'
 import { HandCamera } from './tabs/CameraTab'
 
 export function WorkspaceModal() {
-  const { expanded, setExpanded, lang, escapeGhost } = useVision()
+  const { expanded, setExpanded, lang } = useVision()
   const dialog = useRef<HTMLDialogElement>(null)
   const surface = useRef<HTMLDivElement>(null)
   const keepStudio = useRef(false)
@@ -17,7 +17,7 @@ export function WorkspaceModal() {
     let owned = false
     function changed() {
       const active = document.fullscreenElement === surface.current && Boolean(surface.current)
-      if (owned && !active && !keepStudio.current && !escapeGhost()) leave()
+      if (owned && !active && !keepStudio.current) leave()
       owned = active
       keepStudio.current = false
       setNative(active)
@@ -29,7 +29,7 @@ export function WorkspaceModal() {
       setNotice('')
       keepStudio.current = false
     }
-  }, [expanded, leave, escapeGhost])
+  }, [expanded, leave])
 
   async function toggleNative() {
     try {
@@ -46,8 +46,8 @@ export function WorkspaceModal() {
   }
   if (!expanded) return null
   return <dialog ref={dialog} className="vision-mode" aria-label="Fullscreen Vision Mode"
-    onCancel={e => { e.preventDefault(); if (!escapeGhost()) leave() }}
-    onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); if (!escapeGhost()) leave() } }}>
+    onCancel={e => { e.preventDefault(); leave() }}
+    onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); leave() } }}>
     <div className="vision-surface" ref={surface}>
       <HandCamera studio native={native} onFullscreen={toggleNative} onLeave={leave} />
       {notice && <p className="vision-notice" role="status">{notice}</p>}

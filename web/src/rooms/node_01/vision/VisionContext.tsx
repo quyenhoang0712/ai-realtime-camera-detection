@@ -16,9 +16,9 @@ import {
 import { useI18n, type Dictionary, type Lang } from '../../../i18n'
 import { useWebcam, type FacingMode, type Webcam } from '../../../camera/useWebcam'
 import { opacityAt, updateOverlay, type OverlayTrack } from '../../../camera/vision/handOverlay'
-import { GhostSession } from '../../../camera/vision/ghost/ghostSession'
 import { GestureProtocolRuntime, type GestureSnapshot } from '../../../camera/vision/gesture'
 import { skeleton } from '../../../camera/vision/draw'
+import { drawElectricLink } from '../../../camera/vision/electricDraw'
 import { HandCounts, type Hand } from '../../../camera/vision/hands'
 import { startTracking } from '../../../camera/vision/session'
 import { createCanvasSlots, resolveCanvasTarget, setCanvasSlot } from './canvasRouter'
@@ -134,8 +134,6 @@ export function detectWebGL(): WebGLStatus {
 }
 
 export interface VisionContextValue {
-  escapeGhost: () => boolean
-  ghostNotice: ReturnType<GhostSession['notice']>
   getGestureSnapshot: () => GestureSnapshot
   lang: Lang
   t: Dictionary
@@ -238,21 +236,14 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
   }, [daypart])
   const [decorativePaused, setDecorativePaused] = useState(false)
   const [sceneMetrics, setSceneMetrics] = useState<SceneMetrics>(INITIAL_SCENE_METRICS)
-  const ghost = useRef<GhostSession | null>(null)
   const gestureRuntimeRef = useRef<GestureProtocolRuntime | null>(null)
   if (!gestureRuntimeRef.current) {
-    gestureRuntimeRef.current = new GestureProtocolRuntime({
-      core: softlabCore,
-      isGhostEligible: () => Boolean(ghost.current?.isBackgroundReady(performance.now())),
-    })
+    gestureRuntimeRef.current = new GestureProtocolRuntime({ core: softlabCore })
   }
   const getGestureSnapshot = useCallback(
     () => gestureRuntimeRef.current!.getSnapshot(performance.now()),
     [],
   )
-  const [ghostNotice, setGhostNotice] = useState<ReturnType<GhostSession['notice']>>('')
-  const lastNotice = useRef(ghostNotice)
-  const escapeGhost = useCallback(() => ghost.current?.escape() ?? false, [])
   const [cameraFps, setCameraFps] = useState<number | null>(null)
   const [videoResolution, setVideoResolution] = useState<{ width: number; height: number }>({ width: 0, height: 0 })
   const [telemetry, setTelemetry] = useState<VisionTelemetry>(INITIAL_TELEMETRY)
@@ -375,21 +366,9 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
     )
     return () => {
       softlabCore.events.emit('camera.stopped', 'vision', { reason: 'user' }, { dedupeKey: 'camera.stopped' })
+      gestureRuntimeRef.current?.reset(performance.now(), 'camera_stop')
     }
   }, [stream, videoPlaying, webcam.facing])
-
-  useEffect(() => {
-    if (!stream || !videoPlaying || !expanded || !settings.tracking) return
-    const session = new GhostSession()
-    ghost.current = session
-    return () => {
-      ghost.current = null
-      session.dispose()
-      gestureRuntimeRef.current?.reset()
-      lastNotice.current = ''
-      setGhostNotice('')
-    }
-  }, [stream, videoPlaying, expanded, settings.tracking])
 
   useEffect(() => {
     const video = sharedVideoRef.current
@@ -454,7 +433,6 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
         if (!settingsRef.current.tracking) return
         const hands = counts.read(sample.hands, sample.aspect)
         const now = performance.now() / 1000
-        ghost.current?.observe(hands, now * 1000)
         gestureRuntimeRef.current?.observe(hands, sample.aspect, now * 1000)
         if (overlayAspect.current !== sample.aspect) latestHands.current = []
         overlayAspect.current = sample.aspect
@@ -596,19 +574,19 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
 
       // One transform and one backing canvas keep the image and joints aligned.
       ctx.drawImage(video, 0, 0, video.videoWidth / video.videoHeight, 1)
-      const session = expandedRef.current ? ghost.current : null
-      if (session) {
-        session.render(ctx, video, ms)
-        const notice = session.notice(ms)
-        if (lastNotice.current !== notice) {
-          lastNotice.current = notice
-          setGhostNotice(notice)
-        }
-      }
-      if (settingsRef.current.tracking && (settingsRef.current.skeleton || session?.engine.state !== undefined && session.engine.state !== 'IDLE') && Math.abs(video.videoWidth / video.videoHeight - overlayAspect.current) < .01) {
+      gestureRuntimeRef.current?.tick(ms)
+      if (settingsRef.current.tracking && settingsRef.current.skeleton && Math.abs(video.videoWidth / video.videoHeight - overlayAspect.current) < .01) {
         for (const track of latestHands.current) {
           ctx.globalAlpha = opacityAt(track, ms)
-          if (ctx.globalAlpha > 0) skeleton(ctx, track.hand, session?.cue(track.hand, ms))
+          if (ctx.globalAlpha > 0) {
+            const anchor = gestureRuntimeRef.current?.getPinchAnchor(track.hand)?.position ?? null
+            const isPtr = anchor ? false : Boolean(gestureRuntimeRef.current?.isPointerHand(track.hand))
+            skeleton(ctx, track.hand, isPtr, anchor)
+          }
+        }
+        const electric = gestureRuntimeRef.current?.getElectricLinkRenderState(ms)
+        if (electric) {
+          drawElectricLink(ctx, electric, ms)
         }
         ctx.globalAlpha = 1
       }
@@ -660,7 +638,7 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
     setDecorativePaused,
     sceneMetrics,
     setSceneMetrics,
-    escapeGhost, ghostNotice, getGestureSnapshot,
+    getGestureSnapshot,
     cameraFps,
     videoResolution,
     captureSharedFrame,
@@ -693,7 +671,7 @@ export function VisionProvider({ children, focused, focusMonitor, unfocusMonitor
     applyLightingPreset,
     decorativePaused,
     sceneMetrics,
-    escapeGhost, ghostNotice, getGestureSnapshot,
+    getGestureSnapshot,
     cameraFps,
     videoResolution,
     captureSharedFrame,
