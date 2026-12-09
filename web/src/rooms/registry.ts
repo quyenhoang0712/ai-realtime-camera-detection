@@ -51,9 +51,8 @@ export const ROOM_REGISTRY: readonly RoomNode[] = [
       'Camera',
       'Computer Vision',
       'Real-time Inference',
-      'Vision Pipeline',
       'Hand Tracking',
-      'Augmented Reality',
+      'Ghost Mode',
     ],
   },
   {

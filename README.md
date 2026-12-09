@@ -4,6 +4,18 @@
 
 ---
 
+## Chạy SoftLab trên macOS ARM64
+
+Cần Node.js 24 và PostgreSQL 16 native. Cài một lần từ thư mục gốc:
+
+```sh
+brew install postgresql@16
+npm ci
+npm ci --prefix web
+```
+
+Chạy `npm run dev`, mở `http://127.0.0.1:5173` và nhấn Ctrl+C để dừng frontend, API và PostgreSQL của SoftLab. PIP ML chạy trong trình duyệt và lưu Learning Memory bằng IndexedDB. Ứng dụng desktop Python tiếp tục dùng virtual environment riêng. Xem hướng dẫn tài khoản Admin, thư mục dữ liệu và sao lưu trong [tài liệu quản trị](docs/admin/README.md).
+
 ## Tính năng chính
 
 1. **YOLO Object Detection thời gian thực**:
@@ -77,7 +89,7 @@ ai-realtime-camera-detection/
 ├── api/                          # Vercel Node.js serverless endpoints (/api/admin/*, /api/analytics/*, /api/site/*)
 ├── server/                       # Backend handlers, analytics validation, reports & control persistence
 ├── supabase/migrations/          # SQL migrations cho schema private softlab & RLS
-├── scripts/                      # Scripts khởi chạy môi trường local (Docker Postgres/GoTrue + Vite/API)
+├── scripts/                      # Scripts khởi chạy môi trường local (PostgreSQL native + Node API + Vite)
 ├── docs/
 │   ├── admin/                    # Tài liệu Admin, Analytics & Verification
 │   └── deployment/               # Hướng dẫn triển khai Production

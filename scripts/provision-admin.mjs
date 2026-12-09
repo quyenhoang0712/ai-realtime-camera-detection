@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
 import postgres from 'postgres'
+import { nativeConnection } from '../server/native-db.mjs'
+import { provisionNativeAdmin } from '../server/native-auth.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const envPath = path.join(root, '.env.local')
@@ -38,6 +40,25 @@ function ask(question, hidden = false) {
 async function main() {
   const env = { ...parseEnvFile(envPath), ...process.env }
 
+  let email = (process.env.ADMIN_EMAIL || process.argv.slice(2).filter(arg => arg !== '--cloud')[0] || '').trim().toLowerCase()
+  if (!email) email = (await ask('Admin email: ')).toLowerCase()
+  if (!email || !email.includes('@')) throw new Error('A valid admin email is required.')
+
+  let password = process.env.ADMIN_PASSWORD || ''
+  if (!password) password = await ask('Admin password (min 10 chars): ', true)
+  if (password.length < 10) throw new Error('Password must be at least 10 characters.')
+
+  if (!process.argv.includes('--cloud')) {
+    const owner = nativeConnection('softlab_owner')
+    try {
+      await provisionNativeAdmin(owner, email, password)
+    } finally {
+      await owner.end()
+    }
+    console.log('Local administrator provisioned.')
+    return
+  }
+
   const ownerUrl = env.OWNER_DATABASE_URL || env.DATABASE_URL
   const supabaseUrl = (env.SUPABASE_URL || '').replace(/\/+$/, '')
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || ''
@@ -53,15 +74,7 @@ async function main() {
 
   const authBaseUrl = `${supabaseUrl}/auth/v1`
 
-  let email = (process.env.ADMIN_EMAIL || process.argv[2] || '').trim().toLowerCase()
-  if (!email) email = (await ask('Admin email: ')).toLowerCase()
-  if (!email || !email.includes('@')) throw new Error('A valid admin email is required.')
-
-  let password = process.env.ADMIN_PASSWORD || ''
-  if (!password) password = await ask('Admin password (min 10 chars): ', true)
-  if (password.length < 10) throw new Error('Password must be at least 10 characters.')
-
-  let displayName = (process.env.ADMIN_DISPLAY_NAME || process.argv[3] || '').trim()
+  let displayName = (process.env.ADMIN_DISPLAY_NAME || process.argv.slice(2).filter(arg => arg !== '--cloud')[1] || '').trim()
   if (!displayName && process.stdin.isTTY && !process.env.ADMIN_EMAIL && !process.argv[2]) {
     displayName = await ask('Display name (optional, e.g. Casablanca): ')
   }

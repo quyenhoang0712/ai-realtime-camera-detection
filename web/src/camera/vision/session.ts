@@ -18,10 +18,11 @@ export function computeInferenceProfile(opts: {
   hardwareConcurrency?: number
 }): { maxInputEdge: number; minIntervalMs: number } {
   const constrained = opts.isMobile || (opts.hardwareConcurrency ?? 8) <= 4
-  const maxInputEdge = constrained ? 480 : 640
+  const fastWorker = !opts.usingMain && !constrained
+  const maxInputEdge = constrained || (fastWorker && opts.latencyMs > 40) ? 480 : 640
   let minIntervalMs = opts.usingMain
     ? (constrained ? 115 : 90)
-    : (constrained ? 75 : 55)
+    : (constrained ? 75 : 30)
   if (opts.latencyMs > 65) {
     minIntervalMs = Math.min(140, minIntervalMs + 25)
   }
@@ -32,6 +33,7 @@ export function startTracking(
   video: HTMLVideoElement,
   onHands: (sample: TrackingSample) => void,
   onState: (state: 'ready' | 'error', backend?: string) => void,
+  isPaused: () => boolean = () => false,
 ) {
   const root = new URL(import.meta.env.BASE_URL + 'hand-vision/', document.baseURI).href
   const isMobile = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
@@ -104,6 +106,7 @@ export function startTracking(
 
   function tick(now: number) {
     schedule()
+    if (isPaused()) return
     const profile = computeInferenceProfile({
       usingMain,
       isMobile,

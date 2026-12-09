@@ -1,10 +1,21 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 const MAX_HISTORY = 40
 
+const storageKey = 'softlab.terminal.history.v1'
+export function readHistory(): string[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
+    return Array.isArray(stored) ? stored.filter((item): item is string => typeof item === 'string').slice(-MAX_HISTORY) : []
+  } catch { return [] }
+}
+
 export function useCommandHistory() {
-  const [history, setHistory] = useState<string[]>([])
+  const [history, setHistory] = useState<string[]>(readHistory)
   const [historyIndex, setHistoryIndex] = useState(-1)
+  useEffect(() => {
+    try { localStorage.setItem(storageKey, JSON.stringify(history)) } catch { /* Storage can be disabled. */ }
+  }, [history])
   const draftRef = useRef('')
 
   const pushCommand = useCallback((rawCommand: string) => {

@@ -40,8 +40,6 @@ export interface Dictionary {
     offlineBadge: string
     selectRoomPrompt: string
     bootLines: readonly string[]
-    helpHeader: string
-    helpCommands: readonly [string, string][]
     aboutLines: readonly string[]
     lsHeader: string
     roomsHeader: string
@@ -235,37 +233,13 @@ const en: Dictionary = {
     selectRoomPrompt: "select an online node, or type 'back':",
     bootLines: [
       'softlab — personal computing & spatial workspace by casablanca',
-      '[ OK ] frontend terminal initialized',
       '[ API ] checking control API...',
-      '[ OK ] PIP companion awakened (on-device ML tutor)',
-      '',
-      'a quiet 3D lab for real-time computer vision, spatial AR, and terminal craft.',
-      'available nodes:',
-      '├── 01 / workspace   [online] · 3D studio, hand tracking & AR',
-      '└── 02 / personal    [offline · under development]',
-      '',
       "type 'help', 'pip intro', or 'joinroom 01' to begin.",
-    ],
-    helpHeader: 'available commands:',
-    helpCommands: [
-      ['joinroom [node]', 'enter room (e.g. joinroom 01, joinroom workspace)'],
-      ['cd <node>', 'navigate to node (cd workspace | cd personal)'],
-      ['enterroom [node]', 'browse nodes or enter directly'],
-      ['rooms / ls', 'list spatial nodes & status'],
-      ['about', 'about softlab environment'],
-      ['neofetch', 'display system environment summary'],
-      ['status', 'inspect frontend, PIP ML, Room 01, API, DB, Supabase & Analytics status'],
-      ['history', 'show command history for this session'],
-      ['lang [en|vi]', 'list or switch interface language'],
-      ['whoami / date', 'session identity & local timestamp'],
-      ['pip [cmd]', 'Meet PIP and explore command groups with pip help'],
-      ['clear / exit', 'clear screen or return to root prompt'],
-      ['help', 'show this command reference'],
     ],
     aboutLines: [
       '>_ softlab — personal computing environment',
       'a warm architectural 3D space where each node explores a technical craft.',
-      'online: 01 / workspace (computer vision & spatial AR) · offline: 02 / personal.',
+      'online: 01 / workspace (3D studio, hand tracking & ghost mode) · offline: 02 / personal.',
       'crafted by casablanca.',
     ],
     lsHeader: 'available nodes:',
@@ -304,7 +278,7 @@ const en: Dictionary = {
     resetCamera: 'Reset camera view',
     webglUnavailable: 'WebGL context unavailable on this browser.',
     openWorkspace: 'open vision studio',
-    capabilities: 'Camera · Pipeline · Hand Tracking',
+    capabilities: 'Camera · Hand Tracking · Ghost Mode',
   },
   monitor: {
     focus: 'focus',
@@ -469,37 +443,13 @@ const vi: Dictionary = {
     selectRoomPrompt: "chọn node đang hoạt động, hoặc nhập 'back':",
     bootLines: [
       'softlab — không gian điện toán cá nhân & phòng 3D bởi casablanca',
-      '[ OK ] đã khởi tạo giao diện terminal',
       '[ API ] đang kiểm tra máy chủ điều khiển...',
-      '[ OK ] trợ lý học máy PIP đã thức dậy',
-      '',
-      'góc thí nghiệm 3D cho thị giác máy tính thời gian thực, AR và thực hành terminal.',
-      'các node hiện có:',
-      '├── 01 / workspace   [trực tuyến] · phòng 3D, nhận diện tay & AR',
-      '└── 02 / personal    [ngoại tuyến · đang phát triển]',
-      '',
       "nhập 'help', 'pip intro', hoặc 'joinroom 01' để bắt đầu.",
-    ],
-    helpHeader: 'danh sách lệnh:',
-    helpCommands: [
-      ['joinroom [node]', 'vào phòng (vd: joinroom 01, joinroom workspace)'],
-      ['cd <node>', 'di chuyển tới node (cd workspace | cd personal)'],
-      ['enterroom [node]', 'mở trình chọn phòng hoặc vào trực tiếp'],
-      ['rooms / ls', 'liệt kê các node không gian & trạng thái'],
-      ['about', 'giới thiệu môi trường softlab'],
-      ['neofetch', 'hiển thị thông tin hệ thống'],
-      ['status', 'xem trạng thái frontend, PIP ML, Room 01, API, DB, Supabase & Analytics'],
-      ['history', 'xem lịch sử lệnh trong phiên này'],
-      ['lang [en|vi]', 'xem hoặc đổi ngôn ngữ giao diện'],
-      ['whoami / date', 'danh tính phiên & thời gian cục bộ'],
-      ['pip [lệnh]', 'làm quen với PIP và xem các nhóm lệnh bằng pip help'],
-      ['clear / exit', 'xóa màn hình hoặc quay về prompt gốc'],
-      ['help', 'hiển thị bảng lệnh này'],
     ],
     aboutLines: [
       '>_ softlab — personal computing environment',
       'không gian 3D ấm áp nơi mỗi căn phòng khám phá một lĩnh vực công nghệ.',
-      'trực tuyến: 01 / workspace (thị giác máy tính & AR) · ngoại tuyến: 02 / personal.',
+      'trực tuyến: 01 / workspace (phòng 3D, nhận diện tay & ghost mode) · ngoại tuyến: 02 / personal.',
       'crafted by casablanca.',
     ],
     lsHeader: 'các node hiện có:',
@@ -538,7 +488,7 @@ const vi: Dictionary = {
     resetCamera: 'Đặt lại góc nhìn',
     webglUnavailable: 'Trình duyệt này chưa hỗ trợ ngữ cảnh WebGL.',
     openWorkspace: 'mở vision studio',
-    capabilities: 'Camera · Pipeline · Theo dõi tay',
+    capabilities: 'Camera · Theo dõi tay · Ghost Mode',
   },
   monitor: {
     focus: 'phóng',

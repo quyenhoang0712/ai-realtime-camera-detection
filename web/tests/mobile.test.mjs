@@ -36,7 +36,7 @@ test('computeInferenceProfile scales down resolution and inference rate cleanly 
     latencyMs: 28,
     hardwareConcurrency: 8,
   })
-  assert.deepEqual(desktopWorker, { maxInputEdge: 640, minIntervalMs: 55 })
+  assert.deepEqual(desktopWorker, { maxInputEdge: 640, minIntervalMs: 30 })
 
   const mobileWorker = computeInferenceProfile({
     usingMain: false,

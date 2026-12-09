@@ -9,7 +9,7 @@ Type `/admin` in the Softlab terminal or open `/admin` directly (`/admin` is omi
 - **Terminal integration**: Guest and administrator modes share the mounted Terminal window, language controls, and visual viewport handling. Entering `/admin` lazy-loads authentication and the dashboard; once verified, the window expands to `root@softlab:~#`.
 - **Root prompt**: Allowed commands (`web/src/admin/commands.ts`) are `help`, `overview`, `visitors`, `live`, `sources`, `devices`, `rooms`, `tools`, `logs`, `availability`, `assistant`, `library`, `features`, `security`, `settings`, `refresh`, `clear`, `logout`, and `exit`. Unknown input is discarded.
 - **Authorization**: Access requires BOTH:
-  1. A valid email/password sign-in against Supabase Auth (`POST /auth/v1/token?grant_type=password`), AND
+  1. A verified password (local salted scrypt credential during native development, Supabase Auth password grant on hosted deployments), AND
   2. Membership in PostgreSQL table `softlab.admin_users(user_id)`.
 - **Sessions & revocation**: On sign-in, the server generates a 256-bit random session token, stores its SHA-256 digest in `softlab.admin_sessions` with a 1-hour expiry, and sets an `HttpOnly; SameSite=Strict` cookie (`__Host-softlab_admin` in HTTPS production, `softlab_admin` on local HTTP). Signing out deletes the session row immediately. Administrators can also revoke other open sessions from `/admin/security`.
 - **Live activity**: Shows active sessions (`ended = false`, `last_active >= now() - 120 seconds`) and up to 50 newest non-heartbeat events from the last 10 minutes, polling every 30 seconds while visible.
@@ -19,40 +19,39 @@ Type `/admin` in the Softlab terminal or open `/admin` directly (`/admin` is omi
 
 ## Local Development Setup
 
-### Prerequisites
-- Node.js `24.x` (`node --version`)
-- Docker Desktop running (isolated local PostgreSQL `127.0.0.1:54329` + Supabase GoTrue Auth `127.0.0.1:54328`), **or** external PostgreSQL and Supabase Auth credentials configured in `.env.local`.
+On Apple Silicon, install Node.js 24 and Homebrew PostgreSQL 16. From the repository root run:
 
-### 1. Install Dependencies
-```bash
+```sh
+brew install postgresql@16
 npm ci
 npm ci --prefix web
-```
-
-### 2. Provision Local Stack & Start Dev Servers
-Recommended one-command startup from repository root:
-```bash
 npm run dev
 ```
-This (`scripts/dev.mjs`) automatically:
-1. Starts/initializes local PostgreSQL (`softlab-pg-local` on `127.0.0.1:54329`) and GoTrue Auth (`softlab-auth-local` on `127.0.0.1:54328`, public signup disabled), applies `supabase/migrations/20261203024451_admin_analytics.sql` followed by `supabase/migrations/20261203081439_terminal_controls.sql`, sets `system_settings.dataset = 'test'`, creates the restricted `softlab_app` role, and writes gitignored `.env.local` if absent (existing user-configured `.env.local` external URLs are preserved).
-2. Starts the local API server (`server/local.mjs`) on `http://127.0.0.1:4174`.
-3. Starts Vite (`web/`) on `http://127.0.0.1:5173/` with `/api/` proxied to port `4174`.
 
-To run the API and frontend separately against an already configured `.env.local`:
-```bash
-npm run dev:api
-npm run dev --prefix web -- --host 127.0.0.1 --port 5173
-```
+Open `http://127.0.0.1:5173`. Vite proxies `/api/` to Node on loopback port 4174. The launcher owns a separate PostgreSQL process and applies the checked-in SQL migrations transactionally. PostgreSQL listens on a private Unix socket accessible to the current macOS account. Ctrl+C closes all three services. An existing Homebrew service can run independently.
 
-### 3. Provision an Administrator Account
-Never hardcode credentials or enable public signups. Run:
-```bash
+Local files live in `~/Library/Application Support/SoftLab` (0700). Set `SOFTLAB_DATA_DIR` to another private directory for an isolated instance. Keep the path short enough for a Unix socket. Set `SOFTLAB_PG_BIN` for a nonstandard PostgreSQL 16 installation. `PORT` and `API_PORT` override the frontend and API ports. Reuse the same browser origin to retain access to existing IndexedDB memory. Analytics uses the test dataset locally and honors `ANALYTICS_MODE=off`.
+
+With the server running, use a second terminal in the repository root to provision a local administrator:
+
+```sh
 npm run admin:provision
 ```
-Provide an email and password (minimum 10 characters; hidden input in interactive terminals). The script creates or updates a confirmed user in Supabase Auth, inserts the user UUID into `softlab.admin_users`, and logs `admin_provisioned` in `softlab.admin_audit_logs`. Open `http://127.0.0.1:5173/admin` or run `/admin` in the terminal to sign in.
 
----
+Enter the email and password at the prompt, then open `/admin`. Provisioning an existing local identity rotates its password and revokes its sessions. Local signup is closed. Hosted provisioning uses the explicit `--cloud` argument and the hosted credentials described below.
+
+### Backup and migration
+
+Startup creates a separate native cluster. It leaves existing PostgreSQL services, old volumes, hosted accounts and environment files in place. A fresh installation has an empty admin allowlist. The native database preserves the application's PostgreSQL schema, RLS grants, reporting SQL and UUIDs. Its local credential table has a different format from Supabase Auth.
+
+For a native backup, stop SoftLab with Ctrl+C and copy the complete private data directory to an access-controlled backup. Restore that copy into a **new** 0700 directory and start with `SOFTLAB_DATA_DIR` pointing there. Verify admin login and a representative report before adopting the restored copy.
+
+To move historical data, use a consistent owner-level PostgreSQL archive from the previous environment (for an already accessible source: `pg_dump -Fc --file=softlab-source.dump` using the source connection in standard libpq environment variables). Protect the archive as credential-bearing data. Keep the source and its backup through acceptance. If only an offline volume exists, retain it and obtain a verified logical export separately before attempting a cutover.
+
+1. Restore the archive into an isolated staging PostgreSQL cluster compatible with the source, including its roles and Auth schema. Check row counts, admin UUIDs and report totals against the source.
+2. Initialize a **fresh** native destination. In a single owner transaction, create native identities for individually verified active administrators using their original UUIDs and newly enrolled local credentials. Check disablement, MFA requirements and revocations before enabling anyone. Accounts requiring hosted MFA must retain their hosted authentication policy. Keep a read-only archive of other identities.
+3. Transfer the SoftLab settings, allowlist, audit, analytics, error and rollup data in foreign-key order. Preserve IDs and sequence positions. Start with fresh sessions and rate-limit buckets. Set the isolated destination dataset to `test`. Compare counts, settings revisions, sample reports and authorization decisions before switching the development data directory.
+4. Keep existing clients on the previous source until verification succeeds. Roll back by selecting the prior data directory or environment. Browser IndexedDB needs no database conversion.
 
 ## Set up a Hosted Environment (Production / Staging)
 

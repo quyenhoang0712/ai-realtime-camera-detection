@@ -2,10 +2,11 @@
 
 `a little space for curious minds.` — Warm Minimalism × Retro Hacker Terminal × Japandi 3D environments.
 
-Run standalone in the browser from `web/` (Node.js 22.12+):
+Start the full application from the repository root (Node.js 24, Homebrew PostgreSQL 16):
 
 ```sh
 npm ci
+npm ci --prefix web
 npm run dev
 ```
 
@@ -16,7 +17,7 @@ Inside the 3D room:
 - Press **Esc** or **return to room** to exit focus; click **terminal** to return to the root terminal (and release the webcam stream cleanly).
 - Mobile camera access requires HTTPS (or `localhost`).
 
-Run typecheck & production build (`dist/`), and automated tests:
+From `web/`, run typecheck & production build (`dist/`), and automated tests:
 
 ```sh
 npm run build

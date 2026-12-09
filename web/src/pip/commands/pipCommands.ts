@@ -399,6 +399,11 @@ export function executePipCommand(
       ]
     }
 
+    case 'mute':
+    case 'unmute':
+      pip.setMuted(sub === 'mute')
+      return [{ text: (lang === 'vi' ? 'Lời thoại PIP' : 'PIP dialogue') + ' · ' + (sub === 'mute' ? 'off' : 'on'), tone: 'sage' }]
+
     case 'sleep':
       pip.sleepPip()
       return [{ text: lang === 'vi' ? '[ OK ] PIP chuyển sang chế độ ngủ.' : '[ OK ] PIP is now sleeping.', tone: 'muted' }]

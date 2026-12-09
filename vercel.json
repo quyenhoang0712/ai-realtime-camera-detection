@@ -6,7 +6,7 @@
   "outputDirectory": "web/dist",
   "rewrites": [
     {
-      "source": "/((?!api(?:/|$)|assets/|hand-vision/|favicon\\.svg).*)",
+      "source": "/((?!api(?:/|$)|assets/|hand-vision/|models/|favicon\\.svg).*)",
       "destination": "/index.html"
     }
   ],
@@ -35,6 +35,19 @@
     },
     {
       "source": "/hand-vision/hand_landmarker.task",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/octet-stream"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400"
+        }
+      ]
+    },
+    {
+      "source": "/models/(.*)\\.tflite",
       "headers": [
         {
           "key": "Content-Type",

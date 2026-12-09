@@ -417,7 +417,7 @@ function VisionRoomShell({
       </footer>
 
       <WorkspaceModal />
-      <WorkspaceHost />
+      <WorkspaceHost onExitRoom={handleExit} />
     </main>
   )
 }

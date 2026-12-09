@@ -6,7 +6,7 @@
  *   Backend API, Database/Supabase, and Room Availability.
  * - Never fakes backend online status.
  * - Uses bounded exponential backoff (5s -> 10s -> 20s -> 40s -> 60s)
- *   to prevent retry storms & wasted CPU when Docker/Backend is offline.
+ *   to prevent retry storms & wasted CPU when the API is offline.
  */
 
 export type RuntimeMode = 'lite' | 'full_local' | 'production'

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n'
 import { createNeutralPose } from './animation/pose'
-import { PipDashboard } from './dashboard/PipDashboard'
+const PipDashboard = lazy(() => import('./dashboard/PipDashboard').then(m => ({ default: m.PipDashboard })))
 import { FloatingDialogue } from './FloatingDialogue'
 import { usePip } from './PipContext'
 import { SpatialDebugOverlay } from './spatial/SpatialDebugOverlay'
@@ -392,7 +392,11 @@ export function PipCompanion() {
         />
       )}
 
-      <PipDashboard open={dashboardOpen} onClose={() => setDashboardOpen(false)} />
+      {dashboardOpen && (
+        <Suspense fallback={null}>
+          <PipDashboard open={dashboardOpen} onClose={() => setDashboardOpen(false)} />
+        </Suspense>
+      )}
     </>
   )
 }

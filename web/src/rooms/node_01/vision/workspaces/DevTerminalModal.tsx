@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { softlabCore } from '../../../../core'
 import { useVision } from '../VisionContext'
 import { WorkspaceDialog } from './WorkspaceDialog'
 import {
@@ -8,8 +9,8 @@ import {
   type DevTerminalOutputLine,
 } from './devTerminalEngine'
 
-export default function DevTerminalModal() {
-  const { lang, webcam, telemetry, sceneMetrics, pipelineStages, closeWorkspace } = useVision()
+export default function DevTerminalModal({ onExitRoom }: { onExitRoom: () => void }) {
+  const { lang, webcam, telemetry, settings, sceneMetrics, getGestureSnapshot, closeWorkspace } = useVision()
   const vi = lang === 'vi'
   const [input, setInput] = useState('')
   const [history, setHistory] = useState<string[]>([])
@@ -38,6 +39,12 @@ export default function DevTerminalModal() {
     const trimmed = raw.trim()
     if (!trimmed) return
 
+    const camLive = webcam.state.status === 'live'
+    const stages = [
+      { label: 'Camera', detail: camLive ? webcam.facing : webcam.state.status, state: camLive ? 'active' : 'idle' },
+      { label: 'Hand Tracking', detail: settings.tracking ? `${telemetry.modelStatus} · ${telemetry.backend}` : 'paused', state: camLive && settings.tracking && telemetry.modelStatus === 'ready' ? 'active' : 'idle' },
+      { label: 'Skeleton & Ghost', detail: settings.skeleton ? 'ready' : 'muted', state: camLive && settings.skeleton ? 'active' : 'idle' },
+    ]
     const action = executeDevCommand(trimmed, lang, {
       cameraStatus: webcam.state.status,
       modelStatus: telemetry.modelStatus,
@@ -45,7 +52,8 @@ export default function DevTerminalModal() {
       inferenceFps: telemetry.inferenceFps,
       renderFps: sceneMetrics.renderFps || telemetry.renderFps,
       latencyMs: telemetry.latencyMs,
-      stages: pipelineStages.map(s => ({ label: s.label, detail: s.detail, state: s.state })),
+      stages,
+      gesture: getGestureSnapshot(),
     })
 
     setHistory(prev => [trimmed, ...prev.slice(0, 29)])
@@ -54,6 +62,25 @@ export default function DevTerminalModal() {
 
     if (action.type === 'clear') {
       setLines([])
+      return
+    }
+    if (action.type === 'exit-room') {
+      onExitRoom()
+      return
+    }
+    if (action.type === 'ghost') {
+      const res =
+        action.action === 'status' && !softlabCore.commands.has('vision.ghost')
+          ? (() => {
+              const s = softlabCore.state.getState()
+              return { ok: true, code: 'OK', message: `ghost=${s.ghostState} · room=${s.activeRoom ?? 'none'} · camera=${s.cameraLive ? 'live' : 'off'}` }
+            })()
+          : softlabCore.router.dispatch('vision.ghost', { action: action.action, trigger: 'terminal' }, 'terminal')
+      setLines(prev => [
+        ...prev,
+        { kind: 'cmd', text: `guest@softlab:~/node_01$ ${trimmed}` },
+        { kind: res.ok ? 'accent' : 'muted', text: `  [${res.code}] ${res.message}` },
+      ])
       return
     }
     if (action.type === 'exit') {

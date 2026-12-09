@@ -54,6 +54,8 @@ export const commands = [
   entry('interact', 'interact play', 'play', 'Phát hoạt ảnh hoặc nhập list', 'Play an animation or enter list', ['list', ...PIP_ANIMATION_IDS]),
   entry('interact', 'interact sleep', 'sleep', 'Cho PIP ngủ', 'Put PIP to sleep'),
   entry('interact', 'interact wake', 'wake', 'Đánh thức PIP', 'Wake PIP'),
+  entry('settings', 'settings mute', 'mute', 'Tắt lời thoại','Mute dialogue'),
+  entry('settings', 'settings unmute', 'unmute', 'Bật lời thoại','Unmute dialogue'),
   entry('settings', 'settings hide', 'hide', 'Ẩn PIP', 'Hide PIP'),
   entry('settings', 'settings show', 'show', 'Hiện PIP', 'Show PIP'),
   entry('settings', 'settings auto', 'auto', 'Bật/tắt hành vi tự chủ', 'Toggle autonomous behavior', ['on','off']),
@@ -88,14 +90,14 @@ export function resolvePipPath(words: readonly string[]) {
 }
 
 export const PIP_SUBCOMMANDS = [...new Set(['help', ...groups.map(g => g.name), ...paths.keys(), 'auto on', 'auto off'])]
-const completions = ['help', 'status', 'help all', ...groups.map(g => 'help ' + g.name), ...PIP_SUBCOMMANDS, ...groups.flatMap(g => Object.values(g.example)), ...groups.map(g => 'ask pip ' + g.name)]
-for (const [path, cmd] of paths) completions.push(...cmd.options.map(opt => path + ' ' + opt))
+export const pipCompletions = ['help', 'status', 'help all', ...groups.map(g => 'help ' + g.name), ...PIP_SUBCOMMANDS, ...groups.flatMap(g => Object.values(g.example)), ...groups.map(g => 'ask pip ' + g.name)]
+for (const [path, cmd] of paths) pipCompletions.push(...cmd.options.map(opt => path + ' ' + opt))
 
 export function autocompletePipCommand(raw: string) {
   if (raw === 'pip') return raw
   if (!raw.startsWith('pip ')) return null
   const prefix = raw.slice(4).replace(/\s+/g, ' ')
-  const match = completions.find(cmd => cmd === prefix) ?? completions.find(cmd => cmd.startsWith(prefix))
+  const match = pipCompletions.find(cmd => cmd === prefix) ?? pipCompletions.find(cmd => cmd.startsWith(prefix))
   return match ? 'pip ' + match : null
 }
 

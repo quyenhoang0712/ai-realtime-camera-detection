@@ -3657,3 +3657,20 @@ button:disabled {
     padding: 6px 14px 12px;
   }
 }
+
+.terminal-options:not([hidden]) {
+  display: grid;
+  width: fit-content;
+  max-width: 100%;
+  margin: .25rem 0;
+  border: 1px solid currentColor;
+  font: inherit;
+}
+.terminal-options [role="option"] {
+  padding: .25em .75em;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.terminal-options [aria-selected="true"], .terminal-options [role="option"]:hover {
+  background: rgba(180, 195, 166, .18);
+}

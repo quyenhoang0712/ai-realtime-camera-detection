@@ -52,7 +52,27 @@ async function body(req, max) {
     throw new HttpError(400, 'Invalid JSON')
   }
 }
-export function createHandler(env = process.env) {
+async function cloudPassword(env, local, email, password) {
+  requireValue(
+    env.SUPABASE_PUBLISHABLE_KEY &&
+      env.SUPABASE_URL &&
+      (env.SUPABASE_URL.startsWith('https://') || local),
+    503,
+    'Authentication is not configured',
+  )
+  const auth = await fetch(env.SUPABASE_URL + '/auth/v1/token?grant_type=password', {
+    method: 'POST',
+    redirect: 'error',
+    headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+    signal: AbortSignal.timeout(8000),
+  })
+  if (!auth.ok && auth.status >= 500) throw new HttpError(503, 'Authentication unavailable')
+  if (auth.status === 429) throw new HttpError(429, 'Too many requests. Try again later.')
+  return auth.ok ? (await auth.json()).user : null
+}
+
+export function createHandler(env = process.env, { sql: localDb, verifyPassword } = {}) {
   return async function handle(req, res) {
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -112,10 +132,10 @@ export function createHandler(env = process.env) {
             : 'off'
       if (path === '/api/site/config') {
         method('GET')
-        if (!env.DATABASE_URL) {
+        if (!localDb && !env.DATABASE_URL) {
           return send(503, { error: 'Database is not configured', code: 'CLOUD_NOT_CONFIGURED' })
         }
-        return send(200, await readControls(database(env), true))
+        return send(200, await readControls(localDb ?? database(env), true))
       }
       if (path === '/api/analytics/config') {
         method('GET')
@@ -137,7 +157,7 @@ export function createHandler(env = process.env) {
         if (mode === 'off' || token || req.headers['sec-gpc'] === '1' || req.headers.dnt === '1')
           return send(204)
         const input = batch(await body(req, 16384), req.headers, env)
-        const sql = database(env)
+        const sql = localDb ?? database(env)
         await limiter(sql, 'ingest', ip, 90, 60)
         await ingest(sql, input, mode)
         return send(204)
@@ -154,27 +174,11 @@ export function createHandler(env = process.env) {
             typeof input.password === 'string' &&
             input.password.length <= 512,
         )
-        const sql = database(env),
+        const sql = localDb ?? database(env),
           email = input.email.trim().toLowerCase()
         await limiter(sql, 'login-ip', ip, 8, 600)
         await limiter(sql, 'login-account', email, 12, 600)
-        requireValue(
-          env.SUPABASE_PUBLISHABLE_KEY &&
-            env.SUPABASE_URL &&
-            (env.SUPABASE_URL.startsWith('https://') || local),
-          503,
-          'Authentication is not configured',
-        )
-        const auth = await fetch(env.SUPABASE_URL + '/auth/v1/token?grant_type=password', {
-          method: 'POST',
-          redirect: 'error',
-          headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password: input.password }),
-          signal: AbortSignal.timeout(8000),
-        })
-        if (!auth.ok && auth.status >= 500) throw new HttpError(503, 'Authentication unavailable')
-        if (auth.status === 429) throw new HttpError(429, 'Too many requests. Try again later.')
-        const user = auth.ok ? (await auth.json()).user : null
+        const user = verifyPassword ? await verifyPassword(sql, email, input.password) : await cloudPassword(env, local, email, input.password)
         const [admin] = user?.id
           ? await sql`select user_id from softlab.admin_users where user_id=${user.id}`
           : []
@@ -191,7 +195,7 @@ export function createHandler(env = process.env) {
         return send(200, { authenticated: true })
       }
       requireValue(token && /^[a-f0-9]{64}$/.test(token), 401, 'Sign in required')
-      const sql = database(env),
+      const sql = localDb ?? database(env),
         key = digest(token)
       const [admin] =
         await sql`select user_id,expires_at from softlab.admin_sessions join softlab.admin_users using(user_id)

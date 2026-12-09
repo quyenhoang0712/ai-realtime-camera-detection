@@ -1,4 +1,5 @@
-import { refreshPublicControls, usePublicControls, workspaceAvailable } from '../config/publicControls'
+import { getServiceHealth, refreshPublicControls, usePublicControls, workspaceAvailable } from '../config/publicControls'
+import { softlabCore } from '../core'
 import { adminModeEvent, inAdminMode, switchTerminalMode } from './adminMode'
 import { lazy, Suspense } from 'react'
 import { track } from '../analytics/events'
@@ -17,7 +18,7 @@ import { useI18n } from '../i18n'
 import { executePipCommand, PipLoader, usePip } from '../pip'
 import { applyRoomOverrides, isRoomAvailable, resolveRoomTarget, type RoomId } from '../rooms/registry'
 import {
-  autocompleteCommand,
+  suggestCommands,
   getInlineSuggestion,
   QUICK_TERMINAL_COMMANDS,
   TOP_LEVEL_COMMANDS,
@@ -25,6 +26,7 @@ import {
   type TerminalLine,
 } from './commands'
 import { ASCII_REVEAL_DELAYS_MS, BOOT_STEP_DELAYS_MS, SOFTLAB_ASCII_LOGO } from './TerminalBoot'
+import { nextOption } from './keyboard'
 import { useCommandHistory } from './useCommandHistory'
 import { softlabSound } from './sound'
 import type { ConnectionLogLine } from '../transition/ConnectionSequence'
@@ -104,6 +106,18 @@ export function TerminalWindow({
 
   const { history, pushCommand, stepUp, stepDown, resetCursor } = useCommandHistory()
 
+  const [dismissed, setDismissed] = useState(true)
+  const [searchHistory, setSearchHistory] = useState(false)
+  const [activeOption, setActiveOption] = useState(-1)
+  const pendingProbe = useRef<AbortController | null>(null)
+  useEffect(() => () => pendingProbe.current?.abort(), [])
+  const options = useMemo(() => {
+    if (dismissed) return []
+    if (searchHistory) return [...new Set([...history].reverse())]
+      .filter(command => command.toLowerCase().includes(input.toLowerCase())).slice(0, 5)
+    return suggestCommands(input).filter(command => command !== input.trim().toLowerCase())
+  }, [dismissed, searchHistory, history, input])
+
   const nextId = useRef(0)
   const pageRef = useRef<HTMLElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -158,7 +172,7 @@ export function TerminalWindow({
   useEffect(() => {
     const el = bodyRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [visibleBootCount, lines, booted, selectingRoom, connectionLines.length, phase, sceneError])
+  }, [visibleBootCount, lines, booted, selectingRoom, connectionLines.length, phase, sceneError, options.length, searchHistory])
 
   useEffect(() => {
     const vv = window.visualViewport
@@ -200,6 +214,8 @@ export function TerminalWindow({
   useEffect(() => {
     if (admin || (booted && !transitioning)) return
     const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return
+      if (e.target instanceof Element && e.target !== document.body && !pageRef.current?.contains(e.target)) return
       if (!booted && (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape')) {
         e.preventDefault()
         skipBoot()
@@ -215,6 +231,8 @@ export function TerminalWindow({
   useEffect(() => {
     if (admin || !selectingRoom || isLocked) return
     const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return
+      if (e.target instanceof Element && e.target !== document.body && !pageRef.current?.contains(e.target)) return
       if (e.key === 'Escape') {
         e.preventDefault()
         onCloseSelector()
@@ -242,6 +260,9 @@ export function TerminalWindow({
   const execute = useCallback(
     (rawValue: string) => {
       if (isLocked) return
+      setDismissed(true)
+      setSearchHistory(false)
+      setActiveOption(-1)
       const trimmed = rawValue.trim()
       if (/^\/admin(?:\s|$)/i.test(trimmed) && runTerminalCommand(trimmed).kind === 'admin') {
         if (!config.health.adminAvailable) {
@@ -267,8 +288,8 @@ export function TerminalWindow({
         switchTerminalMode(true)
         return
       }
-      const name=trimmed.split(/\s+/)[0].toLowerCase()
-      if (TOP_LEVEL_COMMANDS.some(cmd=>cmd===name)) track('terminal_command',name)
+      const name = trimmed.split(/\s+/)[0].toLowerCase()
+      if (TOP_LEVEL_COMMANDS.includes(name)) track('terminal_command', name)
       else if (trimmed && !(selectingRoom && resolveRoomTarget(trimmed))) track('command_not_found')
       const sessionId = getSessionIdentity()
       const promptEcho: Omit<TerminalLine, 'id'> = {
@@ -276,22 +297,56 @@ export function TerminalWindow({
         tone: 'muted',
       }
       const nextHistory = trimmed ? [...history, trimmed] : history
-      const result = runTerminalCommand(rawValue, lang, selectingRoom, nextHistory, rooms)
+      const result = runTerminalCommand(rawValue, lang, selectingRoom, nextHistory, rooms, soundEnabled)
 
       if (trimmed) {
         pushCommand(trimmed)
         pip.recordTerminalCommand(trimmed)
+        const ok = !(result.kind === 'output' && result.lines.some(l => l.tone === 'error'))
+        softlabCore.events.emit(
+          'terminal.command.executed',
+          'terminal',
+          { command: trimmed.split(/\s+/)[0].toLowerCase(), ok, source: 'root' },
+        )
       }
 
       if (result.kind === 'admin') return
+      if (result.kind === 'sound') {
+        if (soundEnabled !== result.enabled) onToggleSound()
+        setLines(prev => [...prev, ...makeLines([promptEcho, { text: 'sound ' + (result.enabled ? 'on' : 'off'), tone: 'sage' }])])
+        setInput('')
+        return
+      }
+      if (result.kind === 'network') {
+        pendingProbe.current?.abort()
+        const controller = new AbortController()
+        pendingProbe.current = controller
+        setInput('')
+        setLines(prev => [...prev, ...makeLines([promptEcho])])
+        const started = performance.now()
+        const lite = config.health.mode === 'lite'
+        void (lite ? Promise.resolve() : refreshPublicControls(true, controller.signal)).then(() => {
+          if (controller.signal.aborted) return
+          pendingProbe.current = null
+          const health = getServiceHealth()
+          const ok = !lite && health.api === 'online'
+          const latency = result.probe === 'api ping' ? ' · ' + Math.round(performance.now() - started) + ' ms' : ''
+          const detail = lite ? 'Lite Mode' : health.api + latency
+          const hint = !ok && !lite ? (lang === 'vi' ? ' · kiểm tra kết nối rồi dùng api retry' : ' · check connection, then use api retry') : ''
+          const feedback = pip.observeTerminalResult(trimmed, !ok && !lite, lang, 'api retry')
+          setLines(prev => [...prev, ...makeLines([{ text: 'API · ' + detail + hint, tone: ok ? 'sage' : 'amber' }, ...feedback])])
+        })
+        return
+      }
       if (result.kind === 'pip') {
         const pipLines = executePipCommand(result.args, lang, pip)
-        const tutorFeedback = pip.observeTerminalResult(trimmed, false, lang)
+        const tutorFeedback = pip.observeTerminalResult(trimmed, pipLines.some(line => line.tone === 'error'), lang)
         setLines(prev => [...prev, ...makeLines([promptEcho, ...pipLines, ...tutorFeedback])])
         setInput('')
         return
       }
       if (result.kind === 'clear') {
+        pendingProbe.current?.abort()
         setVisibleBootCount(0)
         setLines([])
         setInput('')
@@ -331,12 +386,12 @@ export function TerminalWindow({
       }
 
       const isErrorResult = result.lines.some(line => line.tone === 'error')
-      const tutorFeedback = trimmed ? pip.observeTerminalResult(trimmed, isErrorResult, lang) : []
+      const tutorFeedback = trimmed ? pip.observeTerminalResult(trimmed, isErrorResult, lang, isErrorResult ? suggestCommands(trimmed)[0] : undefined) : []
       setLines(prev => [...prev, ...makeLines([promptEcho, ...result.lines, ...tutorFeedback])])
       setInput('')
     },
     [
-      isLocked,
+      isLocked, config.health.mode, config.health.adminAvailable, config.health.api, soundEnabled, onToggleSound,
       history,
       lang,
       selectingRoom,
@@ -365,46 +420,71 @@ export function TerminalWindow({
       skipBoot()
       return
     }
-    execute(input)
+    if (!searchHistory) execute(input)
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      if (e.nativeEvent.isComposing || e.keyCode === 229) {
-        e.preventDefault()
+    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+      if (e.key === 'Enter') e.preventDefault()
+      return
+    }
+    const key = e.key.toLowerCase()
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && ['l', 'c', 'r'].includes(key)) {
+      if (key === 'c' && e.currentTarget.selectionStart !== e.currentTarget.selectionEnd) return
+      e.preventDefault()
+      if (key === 'r') {
+        setSearchHistory(true)
+        setActiveOption(0)
+        setDismissed(false)
+      } else {
+        pendingProbe.current?.abort()
+        if (key === 'l') execute('clear')
+        setInput('')
+        setSearchHistory(false)
+        setDismissed(true)
+        resetCursor()
+      }
+      return
+    }
+    if (key === 'escape' && (!dismissed || searchHistory)) {
+      e.preventDefault()
+      e.stopPropagation()
+      setDismissed(true)
+      setSearchHistory(false)
+      setActiveOption(-1)
+      return
+    }
+    if (options.length && (key === 'arrowdown' || key === 'arrowup')) {
+      e.preventDefault()
+      const direction = key === 'arrowdown' ? 1 : -1
+      setActiveOption(i => nextOption(i, options.length, direction))
+      return
+    }
+    if ((key === 'tab' && !e.shiftKey && options.length) || (key === 'enter' && (searchHistory || activeOption >= 0))) {
+      e.preventDefault()
+      const selected = options[Math.max(0, activeOption)]
+      if (selected && key === 'enter' && !searchHistory) {
+        execute(selected)
         return
       }
+      if (selected) setInput(selected)
+      setDismissed(true)
+      setSearchHistory(false)
+      setActiveOption(-1)
+      resetCursor()
       return
     }
-    if (e.key === 'Tab' && !e.shiftKey) {
-      const next = autocompleteCommand(input)
-      if (next !== input) {
-        e.preventDefault()
-        setInput(next)
-        resetCursor()
-      }
-      return
-    }
-    if (e.key === 'ArrowRight') {
-      const el = e.currentTarget
-      const atEnd = el.selectionStart === input.length && el.selectionEnd === input.length
-      if (atEnd && suggestion) {
-        e.preventDefault()
-        setInput(autocompleteCommand(input))
-        resetCursor()
-      }
-      return
-    }
-    if (e.key === 'ArrowUp') {
+    if (key === 'arrowright' && suggestion && e.currentTarget.selectionStart === input.length) {
       e.preventDefault()
-      const prev = stepUp(input)
-      if (prev !== null) setInput(prev)
+      setInput(input + suggestion)
+      setDismissed(true)
       return
     }
-    if (e.key === 'ArrowDown') {
+    if (key === 'arrowup' || key === 'arrowdown') {
       e.preventDefault()
-      const next = stepDown()
-      if (next !== null) setInput(next)
+      const previous = key === 'arrowup' ? stepUp(input) : stepDown()
+      if (previous !== null) setInput(previous)
+      setDismissed(true)
       return
     }
     if (e.key.length === 1 && soundEnabled) {
@@ -412,7 +492,7 @@ export function TerminalWindow({
     }
   }
 
-  const suggestion = useMemo(() => getInlineSuggestion(input), [input])
+  const suggestion = dismissed || searchHistory ? '' : getInlineSuggestion(input)
   const renderedBoot = t.terminal.bootLines.slice(0, visibleBootCount).map(line => {
     if (line.startsWith('[ API ]')) {
       if (config.state === 'local' || config.state === 'lite') {
@@ -431,18 +511,6 @@ export function TerminalWindow({
           : "[ OK ] local environment ready · type 'status' for service status"
       }
       return line
-    }
-    if (line.startsWith('├── 01 / workspace')) {
-      const roomStatus = online
-        ? config.state === 'ready'
-          ? rooms[0].statusLabel[lang]
-          : lang === 'vi'
-            ? 'trực tuyến · cục bộ'
-            : 'online · local'
-        : rooms[0].statusLabel[lang]
-      return lang === 'vi'
-        ? `├── 01 / workspace   [${roomStatus}] · phòng 3D, nhận diện tay & AR`
-        : `├── 01 / workspace   [${roomStatus}] · 3D studio, hand tracking & AR`
     }
     return line
   })
@@ -670,6 +738,7 @@ export function TerminalWindow({
             )}
 
             {!admin && booted && !isLocked && (
+              <>
               <form className="terminal-prompt-row" onSubmit={onSubmit}>
                 <label htmlFor="terminal-cmd" className="prompt-prefix">
                   {getSessionIdentity()}:~$
@@ -684,8 +753,16 @@ export function TerminalWindow({
                     id="terminal-cmd"
                     ref={inputRef}
                     type="text"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={options.length > 0}
+                    aria-controls="terminal-suggestions"
+                    aria-activedescendant={options[activeOption] ? 'terminal-option-' + activeOption : undefined}
+                    onBlur={() => { setDismissed(true); setSearchHistory(false); setActiveOption(-1) }}
                     value={input}
                     onChange={e => {
+                      setDismissed(false)
+                      setActiveOption(searchHistory ? 0 : -1)
                       setInput(e.target.value)
                       resetCursor()
                       pip.notifyTyping()
@@ -716,6 +793,15 @@ export function TerminalWindow({
                   <span>{lang === 'vi' ? 'Chạy' : 'Run'}</span>
                 </button>
               </form>
+              <div id="terminal-suggestions" role="listbox" aria-label={searchHistory ? t.terminal.historyHeader : 'Autocomplete'} hidden={!options.length} className="terminal-options">
+                {options.map((command, i) => <div key={command} id={'terminal-option-' + i} role="option"
+                  aria-selected={activeOption === i} onMouseDown={e => e.preventDefault()}
+                  onClick={() => { setInput(command); setDismissed(true); setSearchHistory(false); setActiveOption(-1); inputRef.current?.focus() }}>
+                  {command}
+                </div>)}
+              </div>
+              {searchHistory && <small role="status">{lang === 'vi' ? 'Tìm lịch sử' : 'History search'} · {options.length}</small>}
+              </>
             )}
           </div>
 

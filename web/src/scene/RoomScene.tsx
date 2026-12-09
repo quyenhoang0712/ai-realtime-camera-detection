@@ -136,8 +136,13 @@ function SceneContent({
     return () => {
       controller.dispose()
       hoverHighlightRef.current = null
+      keyLightRef.current?.shadow?.map?.dispose()
+      keyLightRef.current?.shadow?.mapPass?.dispose()
       disposeModel(room)
       disposeModel(monitor)
+      gl.renderLists.dispose()
+      gl.dispose()
+      gl.forceContextLoss()
       gl.domElement.style.cursor = ''
     }
   }, [scene, room, monitor, gl, invalidate])

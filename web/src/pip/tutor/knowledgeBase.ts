@@ -1,4 +1,4 @@
-import { TOP_LEVEL_COMMANDS } from '../../config/commandNames'
+import { commandRegistry, TOP_LEVEL_COMMANDS } from '../../config/commandNames'
 import { ROOM_REGISTRY, TOOL_REGISTRY } from '../../config/system_bridge'
 import { commands, groups, PIP_SUBCOMMANDS } from '../commands/registry'
 
@@ -32,19 +32,19 @@ export interface CommandKnowledgeEntry {
  * TOP_LEVEL_COMMANDS, ROOM_REGISTRY, TOOL_REGISTRY, and PIP_SUBCOMMANDS.
  * Never invents commands that do not exist in Softlab.
  */
-export const TERMINAL_KNOWLEDGE_BASE: readonly CommandKnowledgeEntry[] = [
+const detailedEntries: readonly CommandKnowledgeEntry[] = [
   {
     command: 'help',
-    syntax: 'help',
+    syntax: 'help [category]',
     args: [],
     aliases: [],
     skillGroup: 'basics',
     difficulty: 'beginner',
     purpose: {
-      en: 'Display all available Softlab Terminal commands and brief descriptions.',
-      vi: 'Hiển thị danh sách tất cả các lệnh khả dụng trong Softlab Terminal cùng mô tả ngắn.',
+      en: 'Show command categories or inspect one category.',
+      vi: 'Xem các nhóm lệnh hoặc tra cứu một nhóm.',
     },
-    examples: ['help'],
+    examples: ['help', 'help workspace'],
     preconditions: { en: 'Available at root terminal or room selector.', vi: 'Khả dụng ở terminal gốc hoặc trình chọn phòng.' },
     commonErrors: [
       {
@@ -361,6 +361,17 @@ export const TERMINAL_KNOWLEDGE_BASE: readonly CommandKnowledgeEntry[] = [
   })),
 ] as const
 
+export const TERMINAL_KNOWLEDGE_BASE: readonly CommandKnowledgeEntry[] = [
+  ...detailedEntries,
+  ...commandRegistry.filter(cmd => !detailedEntries.some(item => item.command === cmd.path))
+    .map((cmd): CommandKnowledgeEntry => ({
+      command: cmd.path, syntax: cmd.usage, args: [], aliases: cmd.aliases,
+      skillGroup: cmd.category === 'WORKSPACE' ? 'rooms' : 'system', difficulty: 'beginner',
+      purpose: { en: cmd.en, vi: cmd.vi }, examples: [cmd.usage],
+      preconditions: { en: 'Open the Terminal.', vi: 'Mở Terminal.' }, commonErrors: [],
+    })),
+]
+
 export const VALID_TOP_LEVEL_COMMAND_SET = new Set<string>(TOP_LEVEL_COMMANDS)
 export const VALID_PIP_SUBCOMMAND_SET = new Set<string>(PIP_SUBCOMMANDS)
 
@@ -369,7 +380,7 @@ export function getCommandKnowledge(cmd: string): CommandKnowledgeEntry | null {
   return (
     TERMINAL_KNOWLEDGE_BASE.find(
       entry => entry.command === clean || entry.aliases.includes(clean),
-    ) ?? null
+    ) ?? TERMINAL_KNOWLEDGE_BASE.find(entry => clean.startsWith(entry.command + ' ') && entry.command.includes(' ')) ?? null
   )
 }
 

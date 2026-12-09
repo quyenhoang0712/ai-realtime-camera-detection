@@ -69,7 +69,7 @@ function scheduleNextCheck() {
   }, delay)
 }
 
-export async function refreshPublicControls(manual = false) {
+export async function refreshPublicControls(manual = false, cancel?: AbortSignal) {
   if (snapshot.health.mode === 'lite' && !manual) return
   if (inFlight && !manual) return
 
@@ -77,11 +77,16 @@ export async function refreshPublicControls(manual = false) {
   inFlight = true
   const now = Date.now()
 
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  cancel?.addEventListener('abort', abort, { once: true })
+  if (cancel?.aborted) abort()
+  const timeout = setTimeout(() => controller.abort(new DOMException('Request timed out', 'TimeoutError')), 3500)
   try {
     const response = await fetch('/api/site/config', {
       cache: 'no-store',
       credentials: 'omit',
-      signal: AbortSignal.timeout(3500),
+      signal: controller.signal,
     })
 
     if (!response.ok) {
@@ -139,7 +144,7 @@ export async function refreshPublicControls(manual = false) {
     const body = await response.json().catch(() => null)
     const controls = body?.controls
     const revision = body?.revision
-    if (!controls || !Number.isInteger(revision)) {
+    if (!controls || typeof controls !== 'object' || Array.isArray(controls) || !Number.isInteger(revision)) {
       const failures = snapshot.health.consecutiveFailures + 1
       if (request !== sequence) return
       snapshot = {
@@ -164,7 +169,8 @@ export async function refreshPublicControls(manual = false) {
     }
 
     if (request !== sequence) return
-    // Healthy recovery! Reset backoff cleanly.
+    const native = response.headers.get('X-Softlab-Backend') === 'native'
+    const analyticsEnabled = !native || response.headers.get('X-Softlab-Analytics') !== 'off'
     snapshot = {
       state: 'ready',
       controls,
@@ -173,10 +179,10 @@ export async function refreshPublicControls(manual = false) {
         ...snapshot.health,
         api: 'online',
         database: 'online',
-        supabase: 'online',
-        analytics: 'online',
+        supabase: native ? 'disabled' : 'online',
+        analytics: analyticsEnabled ? 'online' : 'disabled',
         adminAvailable: true,
-        analyticsAvailable: true,
+        analyticsAvailable: analyticsEnabled,
         consecutiveFailures: 0,
         nextRetryMs: 30_000,
         lastErrorKind: 'none',
@@ -185,6 +191,7 @@ export async function refreshPublicControls(manual = false) {
     }
     emit()
   } catch (err) {
+    if (cancel?.aborted) return
     if (request !== sequence) return
     const errKind = classifyFetchFailure(err)
     const failures = snapshot.health.consecutiveFailures + 1
@@ -207,8 +214,12 @@ export async function refreshPublicControls(manual = false) {
     }
     emit()
   } finally {
-    inFlight = false
-    scheduleNextCheck()
+    clearTimeout(timeout)
+    cancel?.removeEventListener('abort', abort)
+    if (request === sequence) {
+      inFlight = false
+      scheduleNextCheck()
+    }
   }
 }
 

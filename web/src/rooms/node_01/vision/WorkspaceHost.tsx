@@ -13,13 +13,13 @@ const CoffeeBreakModal = lazy(() => import('./workspaces/CoffeeBreakModal'))
 const ChangelogModal = lazy(() => import('./workspaces/ChangelogModal'))
 const HiddenArchiveModal = lazy(() => import('./workspaces/HiddenArchiveModal'))
 
-export function WorkspaceHost() {
+export function WorkspaceHost({ onExitRoom }: { onExitRoom: () => void }) {
   const { activeWorkspace } = useVision()
   if (!activeWorkspace || activeWorkspace === 'vision_workspace') return null
 
   return (
     <Suspense fallback={null}>
-      {activeWorkspace === 'dev_terminal' && <DevTerminalModal />}
+      {activeWorkspace === 'dev_terminal' && <DevTerminalModal onExitRoom={onExitRoom} />}
       {activeWorkspace === 'cv_library' && <CVLibraryModal />}
       {activeWorkspace === 'porsche_gallery' && <PorscheGalleryModal />}
       {activeWorkspace === 'vehicle_vision' && <VehicleVisionModal />}

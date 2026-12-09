@@ -1,6 +1,6 @@
 import { damerauLevenshteinDistance } from '../commands/commandDistance'
 export { damerauLevenshteinDistance } from '../commands/commandDistance'
-import { TOP_LEVEL_COMMANDS } from '../../config/commandNames'
+import { commandCategories, TOP_LEVEL_COMMANDS } from '../../config/commandNames'
 import { ROOM_REGISTRY, isRoomAvailable, resolveRoomTarget } from '../../rooms/registry'
 import { PIP_SUBCOMMANDS, resolvePipPath, groups, paths } from '../commands/registry'
 import { classifyTutorIntent } from './intentClassifier'
@@ -317,7 +317,7 @@ export function analyzeAndCorrectCommand(rawInput: string): CommandCorrectionRes
 
   // Exact match on public top-level commands
   if (PUBLIC_COMMANDS.includes(cmd as (typeof PUBLIC_COMMANDS)[number])) {
-    if (rest && (cmd === 'ls' || cmd === 'rooms' || cmd === 'help' || cmd === 'clear')) {
+    if (rest && (cmd === 'ls' || cmd === 'rooms' || (cmd === 'help' && !commandCategories.some(category => category.toLowerCase() === rest)) || cmd === 'clear')) {
       return {
         kind: 'syntax',
         originalInput: rawInput,

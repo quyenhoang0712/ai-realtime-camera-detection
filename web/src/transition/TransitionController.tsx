@@ -1,4 +1,5 @@
 import { usePublicControls, workspaceAvailable } from '../config/publicControls'
+import { softlabCore } from '../core'
 import { track } from '../analytics/events'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { FastForward } from 'lucide-react'
@@ -74,6 +75,7 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
       enteredAt.current=performance.now()
       track('transition_completed',activeRoom,enteredAt.current-attemptAt.current)
       track('room_entered',activeRoom)
+      softlabCore.events.emit('room.enter', 'room', { roomId: activeRoom, attempt: loadAttempt }, { dedupeKey: `room.enter:${activeRoom}:${loadAttempt}` })
     }
     if (phase === 'failed' && activeRoom) {
       track('transition_failed',activeRoom)
@@ -114,6 +116,7 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
 
   const handleBootComplete = useCallback(() => {
     track('terminal_ready')
+    softlabCore.events.emit('system.ready', 'system', { version: SYSTEM_CONFIG.version, mode: 'local' }, { dedupeKey: 'system.ready', dedupeWindowMs: 60_000 })
     setHasBooted(true)
   }, [])
 
@@ -210,7 +213,13 @@ export function TransitionController({ onRenderRoom }: TransitionControllerProps
   }, [online, resetTransitionState, preloadRoom, prefersReduced])
 
   const handleExitToTerminal = useCallback(() => {
-    if (enteredAt.current && activeRoomRef.current) track('room_exited',activeRoomRef.current,performance.now()-enteredAt.current)
+    const exitingRoom = activeRoomRef.current
+    if (enteredAt.current && exitingRoom) track('room_exited',exitingRoom,performance.now()-enteredAt.current)
+    if (exitingRoom) {
+      softlabCore.events.emit('room.exit', 'room', { roomId: exitingRoom }, { dedupeKey: `room.exit:${exitingRoom}` })
+      softlabCore.lifecycle.disposeScope(`room:${exitingRoom}`)
+      softlabCore.lifecycle.disposeScope('vision:ghost')
+    }
     enteredAt.current=0
     resetTransitionState()
     softlabSound.stopAll()

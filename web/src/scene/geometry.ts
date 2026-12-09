@@ -86,15 +86,23 @@ export function disposeModel(group: T.Group) {
   const materials = new Set<T.Material>()
   const textures = new Set<T.Texture>()
   group.traverse(object => {
-    if (!(object instanceof T.Mesh)) return
-    geometries.add(object.geometry)
+    const meshLike = object as { geometry?: T.BufferGeometry; material?: T.Material | T.Material[] }
+    if (meshLike.geometry instanceof T.BufferGeometry) geometries.add(meshLike.geometry)
     if (object instanceof T.InstancedMesh) object.dispose()
-    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-      materials.add(material)
-      for (const value of Object.values(material)) if (value instanceof T.Texture) textures.add(value)
+    if (meshLike.material) {
+      for (const material of Array.isArray(meshLike.material) ? meshLike.material : [meshLike.material]) {
+        materials.add(material)
+        for (const value of Object.values(material)) if (value instanceof T.Texture) textures.add(value)
+      }
     }
   })
   geometries.forEach(g => g.dispose())
   materials.forEach(m => m.dispose())
-  textures.forEach(t => t.dispose())
+  textures.forEach(t => {
+    t.dispose()
+    if (typeof HTMLCanvasElement !== 'undefined' && t.image instanceof HTMLCanvasElement) {
+      t.image.width = 0
+      t.image.height = 0
+    }
+  })
 }

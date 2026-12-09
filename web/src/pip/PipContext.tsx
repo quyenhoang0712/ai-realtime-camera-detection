@@ -1,4 +1,5 @@
 import { useI18n } from '../i18n'
+import { softlabCore, type CoreEvent } from '../core'
 import { PipDialogue } from './autonomy/dialogue'
 import {
   createContext,
@@ -53,6 +54,7 @@ function daypartToTheme(daypart: Daypart): PipThemeMode {
 }
 
 export interface PipContextValue {
+  setMuted: (enabled: boolean) => void
   visible: boolean
   autoMode: boolean
   paused: boolean
@@ -103,6 +105,7 @@ export interface PipContextValue {
     rawCmd: string,
     wasError: boolean,
     lang: Lang,
+    recovery?: string,
   ) => { text: string; tone?: 'default' | 'muted' | 'sage' | 'sand' | 'amber' | 'error' }[]
   showPip: () => void
   hidePip: () => void
@@ -196,6 +199,8 @@ export function PipProvider({ children }: { children: ReactNode }) {
   const bootNotifiedRef = useRef<boolean>(false)
   const [visitorTier, setVisitorTier] = useState<VisitorTier>('first_visit')
 
+  const [muted, setMuted] = useState(false)
+  const errorHintAt = useRef(0)
   const [visible, setVisible] = useState(true)
   const [autoMode, setAutoModeState] = useState(true)
   const [paused, setPausedState] = useState(false)
@@ -293,6 +298,14 @@ export function PipProvider({ children }: { children: ReactNode }) {
     }
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  // Read-only Core Engine event subscription for PIP (zero changes to PIP ML models or rewards)
+  const coreLastEventRef = useRef<CoreEvent | null>(null)
+  useEffect(() => {
+    return softlabCore.readOnlyEvents.onAny(event => {
+      coreLastEventRef.current = event
+    })
   }, [])
 
   // Sync with Room 01 day/night lighting preset events
@@ -665,13 +678,18 @@ export function PipProvider({ children }: { children: ReactNode }) {
   )
 
   const observeTerminalResult = useCallback(
-    (rawCmd: string, wasError: boolean, lang: Lang) => {
+    (rawCmd: string, wasError: boolean, lang: Lang, recovery?: string) => {
       lastActivityMsRef.current = Date.now()
       const tutor = tutorRef.current!
       const obs = tutor.observeTerminalExecution(rawCmd, wasError, lang)
       recentErrorCountRef.current = wasError ? recentErrorCountRef.current + 1 : 0
       recentSuccessCountRef.current = wasError ? 0 : recentSuccessCountRef.current + 1
       internalRef.current!.onInteraction(wasError ? 'command_err' : 'command_ok')
+      if (wasError && (muted || !tutor.isTutorEnabled() || Date.now() < errorHintAt.current)) {
+        persistModel()
+        return []
+      }
+      if (wasError) errorHintAt.current = Date.now() + 12000
       if (!visible || paused) { persistModel(); return obs.feedbackLines }
       if (obs.lessonCompleted) {
         setExpression('smug')
@@ -682,7 +700,9 @@ export function PipProvider({ children }: { children: ReactNode }) {
           { urgent: true, autoDismissMs: 7000 },
         )
         playAnimation('celebration')
-      } else if (obs.correction && obs.correction.kind !== 'valid') {
+      } else if (wasError && recovery) {
+        moveToAndSpeak('error_spot', (lang === 'vi' ? 'Hừm… thử ' : 'Hmph… try ') + recovery, { autoDismissMs: 4000 })
+      } else if (wasError && obs.correction && obs.correction.kind !== 'valid') {
         const repeated = recentErrorCountRef.current > 1
         setExpression(repeated ? 'annoyed' : 'confused')
         moveToAndSpeak(
@@ -707,7 +727,7 @@ export function PipProvider({ children }: { children: ReactNode }) {
       persistModel()
       return obs.feedbackLines
     },
-    [visible, paused, playAnimation, moveToAndSpeak, persistModel, setExpression, quip, dialogue],
+    [visible, paused, muted, playAnimation, moveToAndSpeak, persistModel, setExpression, quip, dialogue],
   )
 
   const showPip = useCallback(() => {
@@ -936,6 +956,17 @@ export function PipProvider({ children }: { children: ReactNode }) {
       snap.armScores,
     )
 
+    softlabCore.events.emit(
+      'pip.action.selected',
+      'pip',
+      {
+        goal: decision.plan.goal,
+        action: decision.plan.targetAnchor,
+        animation: decision.plan.animation,
+      },
+      { dedupeKey: `pip.action:${decision.plan.goal}:${decision.plan.targetAnchor}`, dedupeWindowMs: 500 },
+    )
+
     if (decision.plan.goal === 'explore_terminal' && idleSec > 30 && internal.socialPreference >= 0.55 && !tutorRef.current!.getActiveLesson()) quip('idle')
     setExpression(decision.plan.expression)
     if (map && decision.plan.targetAnchor !== movementRef.current!.getCurrentAnchor() && !isTyping) {
@@ -1075,7 +1106,8 @@ export function PipProvider({ children }: { children: ReactNode }) {
       longTermMemory,
       snapshot,
       activeSuggestion,
-      speechBubble,
+      setMuted,
+      speechBubble: muted ? null : speechBubble,
       statusNote,
       machine: machineRef.current!,
       movement: movementRef.current!,
@@ -1141,7 +1173,7 @@ export function PipProvider({ children }: { children: ReactNode }) {
       longTermMemory,
       snapshot,
       activeSuggestion,
-      speechBubble,
+      muted, speechBubble,
       statusNote,
       playAnimation,
       setExpression,

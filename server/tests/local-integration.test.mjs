@@ -4,6 +4,8 @@ import { createServer } from 'node:http'
 import { randomUUID, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import postgres from 'postgres'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { provisionNativeAdmin, verifyPassword } from '../native-auth.mjs'
 import { createHandler } from '../handler.mjs'
 
 const enabled = process.env.RUN_LOCAL_ADMIN_QA === '1'
@@ -17,7 +19,46 @@ test('isolated PostgreSQL and Supabase Auth lifecycle', { skip: !enabled }, asyn
   assert(new URL(env.DATABASE_URL).pathname.endsWith('_test'))
   assert.equal(new URL(env.DATABASE_URL).pathname, new URL(env.QA_OWNER_DATABASE_URL).pathname)
   const owner = postgres(env.QA_OWNER_DATABASE_URL, { max: 1 })
-  const server = createServer(createHandler(env)).listen(0, '127.0.0.1')
+  const appSql = postgres(env.DATABASE_URL, { max: 1 })
+  const id = randomUUID()
+  try {
+    await verifyLifecycle(t, env, owner, appSql, createHandler(env), id)
+  } finally {
+    try {
+      await owner`delete from softlab.analytics_sessions where id=${id}`
+    } finally {
+      await Promise.all([owner.end(), appSql.end()])
+    }
+  }
+})
+
+const nativeAvailable = existsSync((process.env.SOFTLAB_PG_BIN || '/opt/homebrew/opt/postgresql@16/bin') + '/postgres')
+test('native PostgreSQL admin, analytics and report lifecycle', { skip: !nativeAvailable }, async t => {
+  const previous = process.env.SOFTLAB_DATA_DIR
+  const dir = mkdtempSync('/tmp/softlab-test-')
+  process.env.SOFTLAB_DATA_DIR = dir
+  const { startDatabase, nativeConnection } = await import('../native-db.mjs')
+  const db = await startDatabase(() => {})
+  const owner = nativeConnection('softlab_owner'), appSql = nativeConnection()
+  const env = { RATE_LIMIT_SECRET: db.rateLimitSecret, ANALYTICS_MODE: 'test',
+    QA_ADMIN_EMAIL: 'admin@example.test', QA_ADMIN_PASSWORD: randomBytes(24).toString('hex'),
+    QA_NON_ADMIN_EMAIL: 'guest@example.test', QA_NON_ADMIN_PASSWORD: randomBytes(24).toString('hex') }
+  try {
+    await provisionNativeAdmin(owner, env.QA_ADMIN_EMAIL, env.QA_ADMIN_PASSWORD)
+    await provisionNativeAdmin(owner, env.QA_NON_ADMIN_EMAIL, env.QA_NON_ADMIN_PASSWORD)
+    await owner`delete from softlab.admin_users where user_id in (select id from auth.users where email=${env.QA_NON_ADMIN_EMAIL})`
+    await verifyLifecycle(t, env, owner, appSql, createHandler(env, { sql: appSql, verifyPassword }))
+  } finally {
+    await Promise.all([owner.end(), appSql.end()])
+    await db.close()
+    rmSync(dir, { recursive: true })
+    if (previous === undefined) delete process.env.SOFTLAB_DATA_DIR
+    else process.env.SOFTLAB_DATA_DIR = previous
+  }
+})
+
+async function verifyLifecycle(t, env, owner, appSql, handler, id = randomUUID()) {
+  const server = createServer(handler).listen(0, '127.0.0.1')
   await once(server, 'listening')
   const base = 'http://127.0.0.1:' + server.address().port
   env.APP_ORIGIN = base
@@ -30,8 +71,7 @@ test('isolated PostgreSQL and Supabase Auth lifecycle', { skip: !enabled }, asyn
       },
       body: data === undefined ? undefined : JSON.stringify(data),
     })
-  const id = randomUUID(),
-    visitor = randomUUID(),
+  const visitor = randomUUID(),
     auth = { email: env.QA_ADMIN_EMAIL, password: env.QA_ADMIN_PASSWORD }
   const context = {
     referrer: '',
@@ -67,12 +107,7 @@ test('isolated PostgreSQL and Supabase Auth lifecycle', { skip: !enabled }, asyn
           : {}),
     })),
   }
-  t.after(async () => {
-    server.closeAllConnections()
-    server.close()
-    await owner`delete from softlab.analytics_sessions where id=${id}`
-    await owner.end()
-  })
+  t.after(() => { server.closeAllConnections(); server.close() })
   assert.equal((await req('admin/report')).status, 401)
   assert.equal((await req('admin/login', auth, null, 'http://other.test')).status, 403)
   const login = await req('admin/login', auth)
@@ -169,8 +204,6 @@ test('isolated PostgreSQL and Supabase Auth lifecycle', { skip: !enabled }, asyn
   assert.equal((await req('admin/logout', {}, c2)).status, 204)
 
   // Verify public/unprivileged DB access and restricted backend role boundaries.
-  const appSql = postgres(env.DATABASE_URL, { max: 1 })
-  t.after(() => appSql.end())
   await assert.rejects(() =>
     appSql`insert into softlab.admin_users(user_id) values(${randomUUID()})`,
   )
@@ -204,4 +237,4 @@ test('isolated PostgreSQL and Supabase Auth lifecycle', { skip: !enabled }, asyn
 
   for (let i = 0; i < 7; i++) await req('admin/login', { email: 'absent@softlab.test', password: 'invalid' })
   assert.equal((await req('admin/login', auth)).status, 429)
-})
+}
